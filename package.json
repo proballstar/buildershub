@@ -1,0 +1,19 @@
+{
+  "name": "buildershub",
+  "version": "1.0.0",
+  "description": "People-first social network MVP for programmers and hackathon builders",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/api.test.js",
+    "seed": "RESEED=1 node -e \"require('./server/index').createApp()\" && echo Reseeded."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "better-sqlite3": "^12.11.1",
+    "express": "^5.2.1"
+  }
+}
