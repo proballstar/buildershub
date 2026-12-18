@@ -63,12 +63,35 @@ Planned on branch `feature/search-and-showcase`, awaiting go-ahead.
 - [ ] **Hackathon link:** add an optional Devpost hackathon URL to projects (e.g. `https://hackmit.devpost.com`). It links out to the event on Devpost and, being unique per event, keeps name variants from splitting one hackathon in filters. Store the URL only — no Devpost API calls. Needs migrations.
 
 ### Housekeeping
-- [ ] Commit the pending work (`CLAUDE.md`, `TASKS.md`, README edits, `public/logo.svg`, `public/favicon.svg`, `index.html`/`styles.css` changes) on a branch.
+- [x] Commit the pending work (brand assets, lockfile rename, docs) on `feature/search-and-showcase`.
 - [ ] Update the README tagline ("for programmers and hackathon builders") to the hackathon-first focus.
+- [ ] Fix `package.json` `"main"`: it points to a nonexistent `index.js`; the entry point is `server/index.js`.
+
+## Planned features (approved)
+
+Most of these add tables or columns, so they wait for the **migration system** (Production groundwork). Items marked *(no schema change)* can be built earlier.
+
+### Finding teammates
+- [ ] **"Going to a hackathon" status:** builders post which hackathon they're attending, the role they'll play and the role they're looking for. Filterable by hackathon and role; expires after the event. A structured replacement for free-text teammate posts.
+- [ ] **Skills on open roles:** the project owner (team leader) lists required skills on each role. Home shows "roles that match your skills" by plain tag overlap with the user's skills — not AI matching.
+- [ ] **Saved searches with alerts:** save a search (e.g. projects tagged `rust` with open roles) and get a notification when something new matches. Builds on the search work and existing notifications.
+
+### Keeping projects alive
+- [ ] **Adopt a paused project:** owners of paused or completed projects can mark them "open to a new maintainer"; others can request to take over, and the owner can transfer ownership.
+- [ ] **Project milestones:** short dated markers on a project ("Won the education track", "Shipped v1") shown as its history. A record of what happened, not task tracking.
+
+### Trust and creativity
+- [ ] **"Worked with" history:** once a project has run its course, teammates confirm they built together; it shows on both profiles. No ratings or like counts.
+- [ ] **Builder portfolio:** profile section gathering projects joined, roles held, hackathons attended and launches, in a shareable layout. *(Mostly no schema change; richer once milestones and "worked with" exist.)*
+- [ ] **Idea board:** post an idea without a team; others mark "I'd build this"; the author can turn it into a project, inviting the interested people.
+
+### Production readiness
+- [ ] **Reporting and blocking:** report abusive posts, comments, messages or users; block a user (hides their content, stops their messages). Ship alongside real authentication.
+- [ ] **First-run onboarding:** prompt new users for skills, availability and an upcoming hackathon so search and role matching have data. Ship alongside real authentication.
 
 ## Later / under consideration
 - [ ] **Trending topics:** popular tools, languages and frameworks computed from project tags and user skills. No LLM features.
-- [ ] Other ways to encourage creativity (themed build prompts, kudos notes on projects) — revisit after the Showcase ships.
+- [ ] Other ways to encourage creativity (themed build prompts, kudos notes on projects) — revisit after the Showcase and idea board ship.
 - [ ] Widen the audience from hackathon builders to programmers in general.
 
 ## Not doing
