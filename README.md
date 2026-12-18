@@ -63,4 +63,4 @@ test/api.test.js  end-to-end API tests for the main flows
 
 ## Scope notes
 
-Deliberately **not** built (per the brief): chat rooms, code hosting, hackathon registration, judging, payments, AI matching, real auth, or external API integrations. Data persists locally in `data.sqlite`; delete it (or `npm run seed`) to start over.
+Deliberately **not** built (per the brief): chat rooms, code hosting, hackathon registration, judging, payments, AI matching, or external API integrations. (Real auth isn't built yet either, but it's planned.) Data persists locally in `data.sqlite`; delete it (or `npm run seed`) to start over.
