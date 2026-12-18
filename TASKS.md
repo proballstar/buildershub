@@ -20,7 +20,7 @@ Mark items `[x]` when done, and move anything decided against to "Not doing".
 
 | Area | Today | Intended |
 |---|---|---|
-| Git | `main` holds the initial commit (pushed to `origin`). Work happens on feature branches (`feature/search-and-showcase`, local only, not yet pushed); no PRs yet. | Feature branches + PRs into `main`; commit/push only when asked. |
+| Git | `main` holds the initial commit (pushed to `origin`). Work happens on feature branches (`feature/hackathon-filter`, pushed to `origin`); no PRs yet. | Feature branches + PRs into `main`; commit/push only when asked. |
 | Schema changes | Bumping `SCHEMA_VERSION` drops every table. | Ordered, versioned migrations that keep data. |
 | Testing | 24 API tests, run by hand. | Every API change adds a test; tests run in CI. |
 | Auth | `x-user-id` header + demo user switcher. | Real authentication. |
@@ -29,7 +29,7 @@ Mark items `[x]` when done, and move anything decided against to "Not doing".
 
 ## Now (decided, next up)
 
-Planned on branch `feature/search-and-showcase`, awaiting go-ahead.
+Planned on branch `feature/hackathon-filter`, awaiting go-ahead.
 
 Trimmed for the lean MVP: only the hackathon filter and basic project search stay. Showcase, tag filters and feed search moved to "For later".
 
@@ -54,7 +54,7 @@ Trimmed for the lean MVP: only the hackathon filter and basic project search sta
 - [ ] **Reporting and blocking:** report abusive posts, comments, messages or users; block a user (hides their content, stops their messages). Ship alongside real authentication, since real users and DMs need it.
 
 ### Housekeeping
-- [x] Commit the pending work (brand assets, lockfile rename, docs) on `feature/search-and-showcase`.
+- [x] Commit the pending work (brand assets, lockfile rename, docs) on `feature/hackathon-filter` (then named `feature/search-and-showcase`).
 - [ ] Update the README tagline ("for programmers and hackathon builders") to the hackathon-first focus.
 - [ ] Fix `package.json` `"main"`: it points to a nonexistent `index.js`; the entry point is `server/index.js`.
 
