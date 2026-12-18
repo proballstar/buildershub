@@ -63,4 +63,5 @@ These are deliberate MVP shortcuts that `TASKS.md` plans to replace. Flag it whe
 ## Workflow
 - **Git:** never commit to `main`. Work on a feature branch, and commit, push or open a PR only when asked.
 - **Tasks:** check `TASKS.md` before starting feature work. When a task is finished, tick it off; when new work or a gap is found, add it there rather than to this file.
+- **Workflow tables:** after a major change (a shipped feature, or a change to the schema, auth, testing, database or deployment), update the "Workflow: current vs. intended" tables in `TASKS.md`. Move what now exists into the "Today" column and revise the "Intended" column if the goal has changed.
 - **Planning:** for multi-file features or anything touching the schema, auth or architecture, propose a short plan and wait for approval first. Small fixes can be made directly.
