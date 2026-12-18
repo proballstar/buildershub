@@ -26,7 +26,8 @@ a:hover { text-decoration: underline; }
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 20px;
   background: var(--surface); border-bottom: 1px solid var(--border); padding: 10px 20px;
 }
-.brand { font-weight: 700; font-size: 17px; color: var(--text); white-space: nowrap; }
+.brand { font-weight: 700; font-size: 17px; color: var(--text); white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; }
+.brand img { display: block; border-radius: 6px; }
 .brand:hover { text-decoration: none; }
 .nav { display: flex; gap: 4px; flex: 1; }
 .nav a {
