@@ -23,7 +23,7 @@ npm run seed     # wipes data.sqlite and reseeds demo data
 ## Architecture
 
 - `server/index.js`: `createApp(dbFile)` builds the Express app, seeds an empty DB, serves `/api` and the static SPA (all non-`/api` routes fall back to `index.html`).
-- `server/db.js`: `better-sqlite3` schema (WAL, foreign keys on). `SCHEMA_VERSION` is stored in `PRAGMA user_version`.
+- `server/db.js`: `better-sqlite3` schema (WAL, foreign keys on) and the migrations. The version is stored in `PRAGMA user_version`; the file comes from `DATABASE_FILE`.
 - `server/api.js`: the whole REST API in one `createApi(db)` router. It holds validation (enum lists at the top, `validUrl`/`badUrls`), permission checks, and notifications (`notify()`, which skips self-notifications).
 - `server/seed.js`: demo users, projects, posts, applications, invites and DMs.
 - `public/`: vanilla JS single-page app with hash routing (`route()` in `app.js`) and no build step. All API calls go through the `api()` helper, which sends `x-user-id`.
@@ -41,8 +41,8 @@ These are deliberate MVP shortcuts that `TASKS.md` plans to replace. Flag it whe
 ## Rules
 
 ### Database schema changes: write real migrations
-- Data must survive schema changes. **Do not** rely on the current behaviour where bumping `SCHEMA_VERSION` drops every table.
-- Until the migration system in `TASKS.md` exists, propose building it before any schema change. Each migration step is an `ALTER`/`CREATE` keyed by `user_version` and runs in a transaction.
+- Data must survive schema changes. Add a step to `MIGRATIONS` in `server/db.js`; each runs once, in a transaction, keyed by `user_version`.
+- Never edit a step that has shipped, or `BASE_SCHEMA`.
 - Update `seed.js` so fresh databases still get sensible demo data.
 
 ### Testing

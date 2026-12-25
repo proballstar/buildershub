@@ -68,7 +68,7 @@ const KIND_TAGS = {
 
 function personRow(u, sub) {
   return `<div class="person-row">
-    <a class="avatar" href="#/users/${u.id}">${u.avatar}</a>
+    <a class="avatar" href="#/users/${u.id}">${esc(u.avatar)}</a>
     <div class="who">
       <div class="name"><a href="#/users/${u.id}" style="color:inherit">${esc(u.name)}</a> <span class="muted small">@${esc(u.handle)}</span></div>
       <div class="muted small">${esc(sub ?? u.headline ?? '')}</div>
@@ -77,7 +77,7 @@ function personRow(u, sub) {
 
 function commentBlock(p) {
   const items = p.comments.map(c => `<div class="comment" id="comment-${c.id}">
-      <a class="avatar sm" href="#/users/${c.author.id}">${c.author.avatar}</a>
+      <a class="avatar sm" href="#/users/${c.author.id}">${esc(c.author.avatar)}</a>
       <div class="comment-body">
         <b class="small">${esc(c.author.name)}</b> <span class="muted small">· ${timeAgo(c.created_at)}</span>
         <div class="small" data-cbody="${c.id}">${esc(c.body)}</div>
@@ -223,8 +223,10 @@ pages.projects = async (query) => {
 pages.project = async (id) => {
   const p = await api('/projects/' + id);
   const memberList = p.members.map(m => `<div class="person-row" style="margin-top:8px">
-      <a class="avatar sm" href="#/users/${m.user.id}">${m.user.avatar}</a>
-      <div class="who"><b>${esc(m.user.name)}</b> <span class="muted small">· ${esc(m.role)}</span></div></div>`).join('');
+      <a class="avatar sm" href="#/users/${m.user.id}">${esc(m.user.avatar)}</a>
+      <div class="who"><b>${esc(m.user.name)}</b> <span class="muted small">· ${esc(m.role)}</span></div>
+      ${m.user.id === p.owner_id ? '' : m.user.id === ME ? `<button class="btn btn-sm" data-delmember="${ME}">Leave</button>`
+        : p.is_owner ? `<button class="btn btn-sm" data-delmember="${m.user.id}" aria-label="Remove ${esc(m.user.name)}">Remove</button>` : ''}</div>`).join('');
 
   const roleBlock = (r) => {
     const apps = r.applications || [];
@@ -258,7 +260,7 @@ pages.project = async (id) => {
   const invitesBlock = p.is_owner && p.invitations.length ? `
       <div class="section-h">Invitations sent</div>
       ${p.invitations.map(i => `<div class="role person-row">
-        <span class="avatar sm">${i.invitee.avatar}</span>
+        <span class="avatar sm">${esc(i.invitee.avatar)}</span>
         <div class="who"><b>${esc(i.invitee.name)}</b> <span class="muted small">as ${esc(i.role_title)}</span></div>
         ${statusPill(i.status === 'declined' ? 'rejected' : i.status)}</div>`).join('')}` : '';
 
@@ -280,7 +282,7 @@ pages.project = async (id) => {
       <label>Invite someone directly</label>
       <div class="field-row">
         <select id="invite-user">${(await api('/users')).filter(u => !u.is_me && !p.members.some(m => m.user.id === u.id))
-          .map(u => `<option value="${u.id}">${u.avatar} ${esc(u.name)}</option>`).join('')}</select>
+          .map(u => `<option value="${u.id}">${esc(u.avatar)} ${esc(u.name)}</option>`).join('')}</select>
         <input type="text" id="invite-role" placeholder="Role, e.g. Designer">
       </div>
       <button class="btn btn-sm btn-primary" id="send-invite" style="margin-top:10px">Send invite</button>
@@ -354,7 +356,7 @@ pages.projectEdit = async (id) => {
 pages.user = async (id) => {
   const u = await api('/users/' + id);
   return `<div class="card profile-head">
-      <span class="avatar lg">${u.avatar}</span>
+      <span class="avatar lg">${esc(u.avatar)}</span>
       <div class="info">
         <h1>${esc(u.name)} <span class="muted" style="font-weight:400;font-size:15px">@${esc(u.handle)}</span></h1>
         <div class="muted">${esc(u.headline)}</div>
@@ -471,7 +473,7 @@ pages.messages = async (otherId) => {
     const t = await api('/messages/' + otherId);
     chat = `<div class="card chat">
       <div class="person-row" style="border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:10px">
-        <a class="avatar" href="#/users/${t.user.id}">${t.user.avatar}</a>
+        <a class="avatar" href="#/users/${t.user.id}">${esc(t.user.avatar)}</a>
         <div class="who"><div class="name">${esc(t.user.name)}</div><div class="muted small">${esc(t.user.headline)}</div></div>
       </div>
       <div class="chat-log" id="chat-log">
@@ -488,7 +490,7 @@ pages.messages = async (otherId) => {
     <div class="msg-layout">
       <div class="card" style="padding:8px">
         ${threads.length ? threads.map(t => `<div class="thread-item ${t.user.id == otherId ? 'active' : ''}" data-thread="${t.user.id}">
-            <span class="avatar sm">${t.user.avatar}</span>
+            <span class="avatar sm">${esc(t.user.avatar)}</span>
             <div style="min-width:0"><b>${esc(t.user.name)}</b>${t.unread ? ` <span class="badge">${t.unread}</span>` : ''}
               <div class="preview">${esc(t.last.body)}</div></div>
           </div>`).join('') : `<div class="empty small">No conversations yet.<br>Start one from <a href="#/people">People</a>.</div>`}
@@ -507,7 +509,7 @@ pages.notifications = async () => {
     ${inviteCards}
     ${notifs.length ? `<div class="card notif-list">${notifs.map(n => `
       <a class="notif ${n.read ? '' : 'unread'}" href="${esc(n.href || '#/feed')}" style="color:inherit;display:flex">
-        <span class="avatar sm">${n.actor ? n.actor.avatar : icons[n.type] || '🔔'}</span>
+        <span class="avatar sm">${n.actor ? esc(n.actor.avatar) : icons[n.type] || '🔔'}</span>
         <div style="flex:1">${esc(n.text)}<div class="muted small">${timeAgo(n.created_at)}</div></div>
       </a>`).join('')}</div>` : (invites.length ? '' : emptyView('🔔', 'All caught up', 'Nothing new right now.'))}`;
 };
@@ -555,7 +557,7 @@ document.addEventListener('click', async (e) => {
   const t = e.target.closest(
     '[data-follow],[data-pfollow],[data-apply],[data-withdraw],[data-decide],[data-invite],[data-setstatus],[data-setvis],' +
     '[data-pfilter],[data-ofilter],[data-afilter],[data-ctab],[data-thread],[data-publish],[data-editpost],[data-delpost],' +
-    '[data-editcomment],[data-delcomment],[data-editrole],[data-delrole],[data-delproject],' +
+    '[data-editcomment],[data-delcomment],[data-editrole],[data-delrole],[data-delproject],[data-delmember],' +
     '#add-role,#send-invite,#post-update,#p-submit,#pr-submit,#pr-save,#ep-save');
   if (!t) return;
   try {
@@ -636,6 +638,11 @@ document.addEventListener('click', async (e) => {
       if (!confirm('Delete this project and all its roles, applications, and updates? This cannot be undone.')) return;
       await api(`/projects/${t.dataset.delproject}`, { method: 'DELETE' });
       toast('Project deleted'); location.hash = '#/projects';
+    } else if (t.dataset.delmember) {
+      const leaving = Number(t.dataset.delmember) === ME;
+      if (!confirm(leaving ? 'Leave this project? Your role opens up again.' : 'Remove this person from the project? Their role opens up again.')) return;
+      await api(`/projects/${curProjectId()}/members/${t.dataset.delmember}`, { method: 'DELETE' });
+      toast(leaving ? 'You left the project' : 'Removed from the project'); route();
     } else if (t.id === 'add-role') {
       await api(`/projects/${curProjectId()}/roles`, {
         method: 'POST',
@@ -776,7 +783,7 @@ async function refreshBadges() {
 async function initSwitcher() {
   const sel = document.getElementById('user-switcher');
   const users = await api('/users');
-  sel.innerHTML = users.map(u => `<option value="${u.id}" ${u.id === ME ? 'selected' : ''}>${u.avatar} ${esc(u.name)}</option>`).join('');
+  sel.innerHTML = users.map(u => `<option value="${u.id}" ${u.id === ME ? 'selected' : ''}>${esc(u.avatar)} ${esc(u.name)}</option>`).join('');
   sel.onchange = () => {
     ME = Number(sel.value);
     localStorage.setItem('bh_me', ME);

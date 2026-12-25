@@ -24,7 +24,7 @@ The database seeds itself the first time it runs. To reset to fresh demo data:
 npm run seed       # wipes and reseeds data.sqlite
 ```
 
-(A schema-version bump in `server/db.js` also rebuilds stale demo databases automatically.)
+Schema changes are migrations in `server/db.js`, so existing data is kept. Set `DATABASE_FILE` to store the database somewhere else.
 
 ## Tests
 
@@ -32,7 +32,9 @@ npm run seed       # wipes and reseeds data.sqlite
 npm test
 ```
 
-30 API tests cover the main flows end-to-end over HTTP: browsing seeded data, project search and the hackathon filter (including that drafts never show up in either), follows, posts (kinds, links, URL validation, private drafts), comments (create/edit/delete rules), the full project lifecycle (create with GitHub/Devpost/Discord links → add roles → apply → accept/reject → member added + role filled), role edit/delete, application withdrawal and duplicate guards, direct invitations (accept/decline), project-following with update fan-out, profile editing with availability, status/visibility/origin changes, messaging with unread counts, notifications, and permission/404 handling.
+3 migration tests check that upgrades keep data and that a failed step is undone.
+
+35 API tests cover the main flows end-to-end over HTTP: browsing seeded data, project search and the hackathon filter (including that drafts never show up in either), follows, posts (kinds, links, URL validation, private drafts), comments (create/edit/delete rules), the full project lifecycle (create with GitHub/Devpost/Discord links → add roles → apply → accept/reject → member added + role filled), role edit/delete, leaving and removing members, who can read a pitch, text limits, application withdrawal and duplicate guards, direct invitations (accept/decline), project-following with update fan-out, profile editing with availability, status/visibility/origin changes, messaging with unread counts, notifications, and permission/404 handling.
 
 ## Demo walkthrough
 

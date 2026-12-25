@@ -6,11 +6,30 @@ const ORIGINS = ['hackathon', 'side_project', 'coursework', 'startup'];
 const VISIBILITIES = ['public', 'draft'];
 const POST_KINDS = ['post', 'teammates', 'update', 'launch'];
 
+// Longest text accepted per field, whichever request it arrives in.
+const MAX_LENGTH = {
+  name: 80, headline: 120, bio: 1000, skills: 300, location: 100, avatar: 16,
+  tagline: 160, description: 5000, tags: 200, hackathon_name: 100,
+  title: 100, role_title: 80, pitch: 2000, message: 1000,
+  body: 5000, link_label: 120,
+  github_url: 500, devpost_url: 500, discord_url: 500, link_url: 500,
+};
+
 // Builds the API router. The "current user" is supplied by the client via the
 // x-user-id header (demo auth — no real accounts).
 function createApi(db) {
   const api = express.Router();
   api.use(express.json());
+  api.use((req, res, next) => {
+    for (const [field, max] of Object.entries(MAX_LENGTH)) {
+      const value = req.body?.[field];
+      if (value === undefined || value === null) continue;
+      const label = field.replace('_', ' ');
+      if (typeof value !== 'string') return res.status(400).json({ error: `The ${label} must be text` });
+      if (value.length > max) return res.status(400).json({ error: `The ${label} is ${value.length} characters long. The limit is ${max}.` });
+    }
+    next();
+  });
 
   const me = (req) => Number(req.get('x-user-id') || 1);
 
@@ -24,6 +43,12 @@ function createApi(db) {
   function badUrls(obj, fields) {
     const bad = fields.filter(f => !validUrl(obj[f]));
     return bad.length ? `Invalid URL in ${bad.join(', ')} — must start with http:// or https://` : null;
+  }
+
+  // A project this user may see, or undefined. Someone else's draft counts as missing.
+  function findProject(id, meId) {
+    const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+    return p && (p.visibility === 'public' || p.owner_id === meId) ? p : undefined;
   }
 
   function notify(userId, actorId, type, text, href) {
@@ -194,7 +219,7 @@ function createApi(db) {
     const meId = me(req);
     const p = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
     if (!p) return res.status(404).json({ error: 'Post not found' });
-    if (p.visibility === 'draft' && p.author_id !== meId) return res.status(403).json({ error: 'Cannot comment on a draft' });
+    if (p.visibility === 'draft' && p.author_id !== meId) return res.status(404).json({ error: 'Post not found' });
     const { body } = req.body || {};
     if (!body || !body.trim()) return res.status(400).json({ error: 'Comment body is required' });
     const info = db.prepare('INSERT INTO comments (post_id, author_id, body) VALUES (?,?,?)').run(p.id, meId, body.trim());
@@ -253,16 +278,17 @@ function createApi(db) {
   });
 
   api.get('/projects/:id', (req, res) => {
-    const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
-    if (!p) return res.status(404).json({ error: 'Project not found' });
     const meId = me(req);
-    if (p.visibility === 'draft' && p.owner_id !== meId) return res.status(404).json({ error: 'Project not found' });
+    const p = findProject(req.params.id, meId);
+    if (!p) return res.status(404).json({ error: 'Project not found' });
     const summary = projectSummary(p, meId);
     const updates = db.prepare(
       `SELECT * FROM posts WHERE project_id = ? AND (visibility = 'public' OR author_id = ?) ORDER BY created_at DESC`
     ).all(p.id, meId).map(x => postWithAuthor(x, meId));
     const allRoles = db.prepare('SELECT * FROM open_roles WHERE project_id = ?').all(p.id).map(role => {
-      const apps = db.prepare('SELECT * FROM applications WHERE role_id = ? ORDER BY created_at DESC').all(role.id)
+      // Pitches are private: the owner sees them all, everyone else only their own.
+      const apps = db.prepare('SELECT * FROM applications WHERE role_id = ? AND (applicant_id = ? OR ?) ORDER BY created_at DESC')
+        .all(role.id, meId, p.owner_id === meId ? 1 : 0)
         .map(a => ({ ...a, applicant: getUser.get(a.applicant_id) }));
       return { ...role, applications: apps, my_application: apps.find(a => a.applicant_id === meId) || null };
     });
@@ -329,7 +355,7 @@ function createApi(db) {
 
   api.post('/projects/:id/follow', (req, res) => {
     const meId = me(req);
-    const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+    const p = findProject(req.params.id, meId);
     if (!p) return res.status(404).json({ error: 'Project not found' });
     const existing = db.prepare('SELECT 1 FROM project_follows WHERE user_id = ? AND project_id = ?').get(meId, p.id);
     if (existing) {
@@ -349,6 +375,30 @@ function createApi(db) {
     if (!title || !title.trim()) return res.status(400).json({ error: 'Role title is required' });
     const info = db.prepare('INSERT INTO open_roles (project_id, title, description) VALUES (?,?,?)').run(p.id, title.trim(), description);
     res.status(201).json(db.prepare('SELECT * FROM open_roles WHERE id = ?').get(info.lastInsertRowid));
+  });
+
+  // ---- Team ----
+  // Members remove themselves (leave); the owner can remove anyone else.
+  api.delete('/projects/:id/members/:userId', (req, res) => {
+    const meId = me(req);
+    const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
+    const userId = Number(req.params.userId);
+    const isMember = p && db.prepare('SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ?').get(p.id, userId);
+    if (!isMember) return res.status(404).json({ error: 'Team member not found' });
+    if (userId !== meId && p.owner_id !== meId) return res.status(403).json({ error: 'Only the owner can remove people' });
+    if (userId === p.owner_id) return res.status(400).json({ error: 'The owner cannot leave the project. You can delete it instead.' });
+
+    db.transaction(() => {
+      db.prepare('DELETE FROM project_members WHERE project_id = ? AND user_id = ?').run(p.id, userId);
+      // Their role is free again, and dropping the old application lets them reapply.
+      const accepted = `SELECT a.role_id FROM applications a JOIN open_roles r ON r.id = a.role_id
+        WHERE r.project_id = ? AND a.applicant_id = ? AND a.status = 'accepted'`;
+      if (p.status !== 'completed') db.prepare(`UPDATE open_roles SET filled = 0 WHERE id IN (${accepted})`).run(p.id, userId);
+      db.prepare(`DELETE FROM applications WHERE applicant_id = ? AND role_id IN (${accepted})`).run(userId, p.id, userId);
+      if (userId === meId) notify(p.owner_id, meId, 'member_left', `${getUser.get(meId).name} left ${p.name}`, `#/projects/${p.id}`);
+      else notify(userId, meId, 'member_removed', `You were removed from ${p.name}`, '#/projects');
+    })();
+    res.json({ ok: true });
   });
 
   function roleOwnerGuard(req, res) {
@@ -381,9 +431,9 @@ function createApi(db) {
   api.post('/roles/:id/apply', (req, res) => {
     const meId = me(req);
     const role = db.prepare('SELECT * FROM open_roles WHERE id = ?').get(req.params.id);
-    if (!role) return res.status(404).json({ error: 'Role not found' });
+    const p = role && findProject(role.project_id, meId);
+    if (!p) return res.status(404).json({ error: 'Role not found' });
     if (role.filled) return res.status(400).json({ error: 'This role has been filled' });
-    const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(role.project_id);
     if (p.owner_id === meId) return res.status(400).json({ error: 'You cannot apply to your own project' });
     const isMember = db.prepare('SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ?').get(p.id, meId);
     if (isMember) return res.status(400).json({ error: 'You are already on this team' });
@@ -405,11 +455,15 @@ function createApi(db) {
     if (p.owner_id !== meId) return res.status(403).json({ error: 'Only the project owner can decide applications' });
     const { status } = req.body || {};
     if (!['accepted', 'rejected'].includes(status)) return res.status(400).json({ error: 'Status must be accepted or rejected' });
-    db.prepare('UPDATE applications SET status = ? WHERE id = ?').run(status, app.id);
-    if (status === 'accepted') {
-      db.prepare('INSERT OR IGNORE INTO project_members (project_id, user_id, role) VALUES (?,?,?)').run(p.id, app.applicant_id, role.title);
-      db.prepare('UPDATE open_roles SET filled = 1 WHERE id = ?').run(role.id);
-    }
+    if (app.status !== 'pending') return res.status(400).json({ error: 'This application has already been decided' });
+    if (status === 'accepted' && role.filled) return res.status(400).json({ error: 'This role has been filled' });
+    db.transaction(() => {
+      db.prepare('UPDATE applications SET status = ? WHERE id = ?').run(status, app.id);
+      if (status === 'accepted') {
+        db.prepare('INSERT OR IGNORE INTO project_members (project_id, user_id, role) VALUES (?,?,?)').run(p.id, app.applicant_id, role.title);
+        db.prepare('UPDATE open_roles SET filled = 1 WHERE id = ?').run(role.id);
+      }
+    })();
     notify(app.applicant_id, meId, 'application_decision',
       `Your application to ${role.title} on ${p.name} was ${status}${status === 'accepted' ? ' 🎉' : ''}`, `#/projects/${p.id}`);
     res.json(db.prepare('SELECT * FROM applications WHERE id = ?').get(app.id));
@@ -537,6 +591,12 @@ function createApi(db) {
   });
 
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));
+  // Express recognises error handlers by their four arguments.
+  api.use((err, req, res, next) => {
+    if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'That request could not be read' });
+    console.error(err);
+    res.status(500).json({ error: 'Something went wrong on our side. Please try again.' });
+  });
   return api;
 }
 

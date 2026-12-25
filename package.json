@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node --test test/api.test.js",
+    "test": "node --test",
     "seed": "RESEED=1 node -e \"require('./server/index').createApp()\" && echo Reseeded."
   },
   "keywords": [],

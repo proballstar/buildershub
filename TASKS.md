@@ -11,7 +11,7 @@ Mark items `[x]` when done, and move anything decided against to "Not doing".
 |---|---|---|
 | Arrive after/around a hackathon | Land on a global feed of the newest 100 posts; filter projects and people by hackathon. | Filter projects and people by your hackathon (the event itself lives on Devpost, linked out). |
 | Find teammates | Search people by name/skill and availability; search projects; filter both by hackathon; read "looking for teammates" posts; apply to open roles. | Same. |
-| Form the team | Owner accepts/rejects applications or invites directly. | Same, plus members can leave and owners can remove members. |
+| Form the team | Owner accepts/rejects applications or invites directly; members can leave and owners can remove members. | Same. |
 | Keep the project alive | Status, updates, project follows; coordination happens on Discord (linked out). | Same. In-app coordination isn't planned. |
 | Rediscover past work | Search projects by name, description, tag or hackathon. Old posts fall off the feed. | Same. (Feed search: later.) |
 | Show off what you built | Launch posts in the feed. | Same for the MVP. (Showcase gallery: later.) |
@@ -21,8 +21,8 @@ Mark items `[x]` when done, and move anything decided against to "Not doing".
 | Area | Today | Intended |
 |---|---|---|
 | Git | `main` holds the initial commit (pushed to `origin`). Work happens on feature branches (`feature/hackathon-filter`, pushed to `origin`); no PRs yet. | Feature branches + PRs into `main`; commit/push only when asked. |
-| Schema changes | Bumping `SCHEMA_VERSION` drops every table. | Ordered, versioned migrations that keep data. |
-| Testing | 30 API tests, run by hand. | Every API change adds a test; tests run in CI. |
+| Schema changes | Ordered migrations in `server/db.js` that keep data; an unknown version is refused, never wiped. | Same. |
+| Testing | 35 API and 3 migration tests, run by hand. | Every API change adds a test; tests run in CI. |
 | Auth | `x-user-id` header + demo user switcher. | Real authentication. |
 | Database | Local SQLite file. | SQLite on the host for the pilot; hosted database (likely Postgres) later. |
 | Deployment | Local only. | Hosting, env-based config, CI. |
@@ -44,17 +44,17 @@ Trimmed for the lean MVP: only the hackathon filter and basic project search sta
 ## Next
 
 ### Missing features
-- [ ] **Team membership changes:** members can leave a project; owners can remove members. (No endpoint exists today.)
-- [ ] **Input length limits:** no maximum length on posts, comments, bios, messages, etc.
+- [x] **Team membership changes:** members can leave a project; owners can remove members. (No endpoint exists today.)
+- [x] **Input length limits:** no maximum length on posts, comments, bios, messages, etc.
 
 ### Security gaps (found 2026-12-24)
-- [ ] Avatars are written into the page without escaping, so a user can run script in other people's browsers.
-- [ ] `GET /api/projects/:id` sends every application and pitch to anyone, not only the owner and the applicant.
-- [ ] Draft projects can be followed, and their roles applied to, by anyone who guesses the ID.
-- [ ] A decided application can be decided again, and accepting one for a filled role still adds a member.
+- [x] Avatars are written into the page without escaping, so a user can run script in other people's browsers.
+- [x] `GET /api/projects/:id` sends every application and pitch to anyone, not only the owner and the applicant.
+- [x] Draft projects can be followed, and their roles applied to, by anyone who guesses the ID.
+- [x] A decided application can be decided again, and accepting one for a filled role still adds a member.
 
 ### Production groundwork
-- [ ] **Migration system:** replace the drop-and-rebuild block in `server/db.js` with versioned migrations. Prerequisite for any schema change.
+- [x] **Migration system:** replace the drop-and-rebuild block in `server/db.js` with versioned migrations. Prerequisite for any schema change.
 - [ ] **Real authentication:** replace the `x-user-id` header and demo user switcher. Today a missing header silently means user 1.
 - [ ] **Deployment:** hosting, env-based config, CI running `npm test`. For the pilot, SQLite on a persistent disk is enough (the database path comes from an env var, with backups).
 - [ ] **Reporting and blocking:** report abusive posts, comments, messages or users; block a user (hides their content, stops their messages). Ship alongside real authentication, since real users and DMs need it.
