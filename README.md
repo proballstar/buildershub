@@ -41,6 +41,25 @@ npm test
 
 ## Running it for real
 
+It needs one server with a persistent disk, for example Fly.io, Render or Railway. A `Dockerfile` is included.
+
+```bash
+docker build -t buildershub .
+docker run -p 3000:3000 -v buildershub-data:/data -e TRUST_PROXY=1 buildershub
+```
+
+| Setting | What it does |
+|---|---|
+| `DATABASE_FILE` | Where the data lives. `/data/buildershub.sqlite` in Docker. |
+| `NODE_ENV=production` | Sends the login cookie over HTTPS only. Set in Docker. |
+| `TRUST_PROXY=1` | Use behind a host's proxy, so sign-up limits see real addresses. |
+| `PORT` | Defaults to 3000. |
+| `DEMO=1` | Sample data and one-click logins. Never set it on a real site. |
+
+`GET /health` answers `{"ok":true}`. Back up daily, and copy the file off the server: `npm run backup -- /backups/buildershub.sqlite`.
+
+`api/index.js` and `vercel.json` are for demo previews on Vercel, where the data resets often.
+
 Emails aren't verified, so nobody becomes an admin by signing up. On the server:
 
 ```bash

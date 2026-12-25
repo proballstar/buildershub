@@ -9,7 +9,8 @@
     "dev": "DEMO=1 node --watch server/index.js",
     "test": "node --test",
     "seed": "DEMO=1 RESEED=1 node -e \"require('./server/index').createApp()\" && echo Reseeded.",
-    "admin": "node server/admin.js"
+    "admin": "node server/admin.js",
+    "backup": "node server/backup.js"
   },
   "keywords": [],
   "author": "",
