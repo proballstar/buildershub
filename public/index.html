@@ -3,24 +3,25 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>BuildersHub — find your next teammate</title>
+  <meta name="description" content="Find hackathon teammates and keep your project going after the weekend." />
+  <title>BuildersHub</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#/feed"><img src="/logo.svg" alt="" width="24" height="24" /> <span>BuildersHub</span></a>
-    <nav class="nav">
+    <nav class="nav" aria-label="Main">
       <a href="#/feed" data-nav="feed">Home</a>
       <a href="#/people" data-nav="people">People</a>
       <a href="#/projects" data-nav="projects">Projects</a>
       <a href="#/messages" data-members data-nav="messages">Messages <span class="badge hidden" id="badge-messages"></span></a>
       <a href="#/notifications" data-members data-nav="notifications">Alerts <span class="badge hidden" id="badge-notifications"></span></a>
     </nav>
-    <div class="topbar-right" id="account">    </div>
+    <div class="topbar-right" id="account"></div>
   </header>
   <main id="app"><div class="loading"><div class="spinner"></div>Loading…</div></main>
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
   <script src="/app.js"></script>
 </body>
 </html>
