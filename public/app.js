@@ -168,8 +168,25 @@ function inviteRow(i) {
     </div></div>`;
 }
 
-pages.people = async (q = '', avail = '') => {
-  const users = await api(`/users?q=${encodeURIComponent(q)}${avail ? '&availability=' + avail : ''}`);
+// Reads and writes the filters kept in the address, so they combine and survive Back.
+const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
+function setHashParam(page, key, value) {
+  const params = hashParams();
+  value ? params.set(key, value) : params.delete(key);
+  location.hash = `#/${page}` + (params.toString() ? '?' + params : '');
+}
+
+function hackathonSelect(hackathons, selected, page) {
+  const key = (s) => s.toLowerCase().replace(/\s+/g, '');
+  return `<select data-hfilter="${page}" aria-label="Hackathon">
+    <option value="">Any hackathon</option>
+    ${hackathons.map(h => `<option value="${esc(h.name)}" ${key(h.name) === key(selected) ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}
+  </select>`;
+}
+
+pages.people = async (query) => {
+  const [q, avail, hackathon] = ['q', 'availability', 'hackathon'].map(k => query.get(k) || '');
+  const [users, hackathons] = await Promise.all([api('/users?' + query), api('/hackathons')]);
   const cards = users.filter(u => !u.is_me).map(u => `<article class="card">
       ${personRow(u)}</div>
       <div style="margin:10px 0 4px">${chips(u.skills)}</div>
@@ -182,26 +199,25 @@ pages.people = async (q = '', avail = '') => {
     </article>`).join('');
   const availTabs = [['', 'All'], ['hackathons', 'Open to hackathons'], ['projects', 'Open to projects'], ['both', 'Open to both'], ['unavailable', 'Unavailable']];
   return `<div class="page-title"><h1>Discover people</h1></div>
-    <div class="searchbar"><input type="text" id="people-q" placeholder="Search by name, skill, or headline…" value="${esc(q)}"></div>
+    <div class="searchbar"><input type="text" data-search="people" aria-label="Search people" placeholder="Search by name, skill, or headline…" value="${esc(q)}">${hackathonSelect(hackathons, hackathon, 'people')}</div>
     <div class="filters" style="margin-bottom:16px">${availTabs.map(([v, l]) =>
       `<button data-afilter="${v}" class="${v === avail ? 'active' : ''}">${l}</button>`).join('')}</div>
-    ${cards ? `<div class="grid">${cards}</div>` : emptyView('🔍', 'No people match', 'Try a different name, skill, or availability filter.')}`;
+    ${cards ? `<div class="grid">${cards}</div>` : emptyView('🔍', 'No people match', 'Try a different search, or clear a filter.')}`;
 };
 
-pages.projects = async (status = '', origin = '') => {
-  const qs = new URLSearchParams();
-  if (status) qs.set('status', status);
-  if (origin) qs.set('origin', origin);
-  const projects = await api('/projects' + (qs.toString() ? '?' + qs : ''));
+pages.projects = async (query) => {
+  const [q, status, origin, hackathon] = ['q', 'status', 'origin', 'hackathon'].map(k => query.get(k) || '');
+  const [projects, hackathons] = await Promise.all([api('/projects?' + query), api('/hackathons')]);
   const tabs = ['', 'recruiting', 'active', 'paused', 'completed'];
   const origins = [['', 'Any origin'], ...Object.entries(ORIGIN_LABEL)];
   return `<div class="page-title"><h1>Discover projects</h1><a class="btn btn-primary btn-sm" href="#/create?tab=project">+ New project</a></div>
+    <div class="searchbar"><input type="text" data-search="projects" aria-label="Search projects" placeholder="Search by name, tag, or hackathon…" value="${esc(q)}">${hackathonSelect(hackathons, hackathon, 'projects')}</div>
     <div class="filters" style="margin-bottom:8px">${tabs.map(t =>
       `<button data-pfilter="${t}" class="${t === status ? 'active' : ''}">${t || 'All'}</button>`).join('')}</div>
     <div class="filters" style="margin-bottom:16px">${origins.map(([v, l]) =>
       `<button data-ofilter="${v}" class="${v === origin ? 'active' : ''}">${l}</button>`).join('')}</div>
     ${projects.length ? `<div class="grid">${projects.map(projectCard).join('')}</div>`
-      : emptyView('🚧', 'No projects here', 'Nothing matches these filters yet.')}`;
+      : emptyView('🚧', 'No projects here', 'Try a different search, or clear a filter.')}`;
 };
 
 pages.project = async (id) => {
@@ -288,7 +304,7 @@ pages.project = async (id) => {
         <span>${p.visibility === 'draft' ? '<span class="pill paused">draft — only you</span> ' : ''}${statusPill(p.status)}</span>
       </div>
       <div style="margin-top:10px">${chips(p.tags)}</div>
-      <div class="muted small" style="margin-top:6px">${ORIGIN_LABEL[p.origin] || ''}${p.hackathon_name ? ` · Born at ${esc(p.hackathon_name)}` : ''} · ⭐ ${p.follower_count} follower${p.follower_count === 1 ? '' : 's'}</div>
+      <div class="muted small" style="margin-top:6px">${ORIGIN_LABEL[p.origin] || ''}${p.hackathon_name ? ` · Born at <a href="#/projects?hackathon=${encodeURIComponent(p.hackathon_name)}">${esc(p.hackathon_name)}</a>` : ''} · ⭐ ${p.follower_count} follower${p.follower_count === 1 ? '' : 's'}</div>
       <div class="ext-links">
         ${p.github_url ? `<a href="${esc(p.github_url)}" target="_blank" rel="noopener">⌨️ GitHub</a>` : ''}
         ${p.devpost_url ? `<a href="${esc(p.devpost_url)}" target="_blank" rel="noopener">🏅 Devpost</a>` : ''}
@@ -510,11 +526,11 @@ async function route() {
   try {
     switch (page || 'feed') {
       case 'feed': $app.innerHTML = await pages.feed(); break;
-      case 'people': $app.innerHTML = await pages.people(query.get('q') || '', query.get('availability') || ''); break;
+      case 'people': $app.innerHTML = await pages.people(query); break;
       case 'projects':
         if (arg && sub === 'edit') $app.innerHTML = await pages.projectEdit(arg);
         else if (arg) $app.innerHTML = await pages.project(arg);
-        else $app.innerHTML = await pages.projects(query.get('status') || '', query.get('origin') || '');
+        else $app.innerHTML = await pages.projects(query);
         break;
       case 'users': $app.innerHTML = await pages.user(arg); break;
       case 'edit-profile': $app.innerHTML = await pages.editProfile(); break;
@@ -569,16 +585,11 @@ document.addEventListener('click', async (e) => {
       await api(`/projects/${curProjectId()}`, { method: 'PATCH', body: { visibility: t.dataset.setvis } });
       toast(t.dataset.setvis === 'draft' ? 'Project is now a private draft' : 'Project is now public'); route();
     } else if (t.dataset.pfilter !== undefined) {
-      location.hash = '#/projects' + (t.dataset.pfilter ? '?status=' + t.dataset.pfilter : '');
+      setHashParam('projects', 'status', t.dataset.pfilter);
     } else if (t.dataset.ofilter !== undefined) {
-      const q = new URLSearchParams(location.hash.split('?')[1] || '');
-      t.dataset.ofilter ? q.set('origin', t.dataset.ofilter) : q.delete('origin');
-      location.hash = '#/projects' + (q.toString() ? '?' + q : '');
+      setHashParam('projects', 'origin', t.dataset.ofilter);
     } else if (t.dataset.afilter !== undefined) {
-      const q = new URLSearchParams(location.hash.split('?')[1] || '');
-      t.dataset.afilter ? q.set('availability', t.dataset.afilter) : q.delete('availability');
-      location.hash = '#/people' + (q.toString() ? '?' + q : '');
-      route();
+      setHashParam('people', 'availability', t.dataset.afilter);
     } else if (t.dataset.ctab) {
       location.hash = '#/create?tab=' + t.dataset.ctab;
     } else if (t.dataset.thread) {
@@ -701,6 +712,7 @@ document.addEventListener('click', async (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  if (e.target.dataset.hfilter) setHashParam(e.target.dataset.hfilter, 'hackathon', e.target.value);
   if (e.target.id === 'p-kind') {
     const wrap = document.getElementById('p-project-wrap');
     if (wrap) wrap.classList.toggle('hidden', !['update', 'launch'].includes(e.target.value));
@@ -708,15 +720,19 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'people-q') {
+  const page = e.target.dataset.search;
+  if (page) {
     clearTimeout(e.target._t);
     e.target._t = setTimeout(async () => {
-      const q = e.target.value;
-      const params = new URLSearchParams(location.hash.split('?')[1] || '');
+      const q = e.target.value.trim();
+      const params = hashParams();
       q ? params.set('q', q) : params.delete('q');
-      history.replaceState(null, '', '#/people' + (params.toString() ? '?' + params : ''));
+      history.replaceState(null, '', `#/${page}` + (params.toString() ? '?' + params : ''));
       // re-render only the results, keep the input focused
-      const html = await pages.people(q, params.get('availability') || '');
+      let html;
+      try { html = await pages[page](params); } catch (err) { return toast(err.message, true); }
+      // A slower, older search must not replace a newer one or another page.
+      if (!e.target.isConnected || e.target.value.trim() !== q) return;
       const tmp = document.createElement('div'); tmp.innerHTML = html;
       const currentGrid = $app.querySelector('.grid, .empty');
       const newGrid = tmp.querySelector('.grid, .empty');

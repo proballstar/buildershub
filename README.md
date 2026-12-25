@@ -1,6 +1,6 @@
 # 🛠️ BuildersHub
 
-A people-first social network MVP for programmers and hackathon builders. Discover people, find teammates, join projects, share builds, and keep projects alive after the hackathon ends — without replacing Discord, GitHub, or Devpost (projects link out to all three).
+A place for hackathon builders. Discover people, find teammates, join projects, share builds, and keep projects alive after the hackathon ends — without replacing Discord, GitHub, or Devpost (projects link out to all three).
 
 ## Stack
 
@@ -32,15 +32,15 @@ npm run seed       # wipes and reseeds data.sqlite
 npm test
 ```
 
-24 API tests cover the main flows end-to-end over HTTP: browsing seeded data, follows, posts (kinds, links, URL validation, private drafts), comments (create/edit/delete rules), the full project lifecycle (create with GitHub/Devpost/Discord links → add roles → apply → accept/reject → member added + role filled), role edit/delete, application withdrawal and duplicate guards, direct invitations (accept/decline), project-following with update fan-out, profile editing with availability, status/visibility/origin changes, messaging with unread counts, notifications, and permission/404 handling.
+30 API tests cover the main flows end-to-end over HTTP: browsing seeded data, project search and the hackathon filter (including that drafts never show up in either), follows, posts (kinds, links, URL validation, private drafts), comments (create/edit/delete rules), the full project lifecycle (create with GitHub/Devpost/Discord links → add roles → apply → accept/reject → member added + role filled), role edit/delete, application withdrawal and duplicate guards, direct invitations (accept/decline), project-following with update fan-out, profile editing with availability, status/visibility/origin changes, messaging with unread counts, notifications, and permission/404 handling.
 
 ## Demo walkthrough
 
 You start as **Ava Chen** 🦊. The dropdown in the top-right switches users — that's how you play both sides of every flow. Notifications, messages, drafts, and permissions all follow the selected user.
 
 1. **Home** — the feed: teammate searches (with external hackathon links), project updates, launches, comments, and Ava's private draft (marked "draft — only you"). Edit/delete buttons appear on your own posts and comments.
-2. **People** — search by name or skill (try "rust"), filter by availability (open to hackathons / projects / both / unavailable), follow people, or jump into a DM.
-3. **Projects** — filter by status (`recruiting`, `active`, `paused`, `completed`) and origin (hackathon / side project / coursework / startup). ☆ Follow a project (separate from following its owner) to get its update notifications.
+2. **People** — search by name or skill (try "rust"), filter by hackathon or availability (open to hackathons / projects / both / unavailable), follow people, or jump into a DM.
+3. **Projects** — search by name, tag or hackathon (try "library"), pick a hackathon, and combine that with status (`recruiting`, `active`, `paused`, `completed`) and origin (hackathon / side project / coursework / startup). ☆ Follow a project (separate from following its owner) to get its update notifications.
 4. Open **MergeMate** — as Ava (the owner) you can accept/reject Marco's and Priya's pending applications, add/edit/delete open roles, invite someone directly, change status and public/draft visibility, edit details, delete the project, and post updates.
 5. Switch to **Diego Ramírez** 🐢 — he has a pending invitation to CrowdSense (banner on Home and Alerts). Accept it to join the team. Switch to **Marco Silva** 🐙 to withdraw his pending MergeMate application, or reply in his seeded DM thread with Ava.
 6. Switch to **Lena Kovács** 🐝 — her draft project **GraphGarden** is visible only to her in Projects.

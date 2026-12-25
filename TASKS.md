@@ -9,11 +9,11 @@ Mark items `[x]` when done, and move anything decided against to "Not doing".
 
 | Step | Today | Intended |
 |---|---|---|
-| Arrive after/around a hackathon | Land on a global feed of the newest 100 posts. | Filter projects and people by your hackathon (the event itself lives on Devpost, linked out). |
-| Find teammates | Search people by name/skill and availability; read "looking for teammates" posts; apply to open roles. | Same, plus search projects and filter by hackathon. |
+| Arrive after/around a hackathon | Land on a global feed of the newest 100 posts; filter projects and people by hackathon. | Filter projects and people by your hackathon (the event itself lives on Devpost, linked out). |
+| Find teammates | Search people by name/skill and availability; search projects; filter both by hackathon; read "looking for teammates" posts; apply to open roles. | Same. |
 | Form the team | Owner accepts/rejects applications or invites directly. | Same, plus members can leave and owners can remove members. |
 | Keep the project alive | Status, updates, project follows; coordination happens on Discord (linked out). | Same. In-app coordination isn't planned. |
-| Rediscover past work | Scroll the feed or open a project page; nothing is searchable and old posts fall off the feed. | Search projects by name, tag and hackathon. (Feed search: later.) |
+| Rediscover past work | Search projects by name, description, tag or hackathon. Old posts fall off the feed. | Same. (Feed search: later.) |
 | Show off what you built | Launch posts in the feed. | Same for the MVP. (Showcase gallery: later.) |
 
 ### Development workflow
@@ -22,30 +22,36 @@ Mark items `[x]` when done, and move anything decided against to "Not doing".
 |---|---|---|
 | Git | `main` holds the initial commit (pushed to `origin`). Work happens on feature branches (`feature/hackathon-filter`, pushed to `origin`); no PRs yet. | Feature branches + PRs into `main`; commit/push only when asked. |
 | Schema changes | Bumping `SCHEMA_VERSION` drops every table. | Ordered, versioned migrations that keep data. |
-| Testing | 24 API tests, run by hand. | Every API change adds a test; tests run in CI. |
+| Testing | 30 API tests, run by hand. | Every API change adds a test; tests run in CI. |
 | Auth | `x-user-id` header + demo user switcher. | Real authentication. |
 | Database | Local SQLite file. | SQLite on the host for the pilot; hosted database (likely Postgres) later. |
 | Deployment | Local only. | Hosting, env-based config, CI. |
 
 ## Now (decided, next up)
 
-Planned on branch `feature/hackathon-filter`, awaiting go-ahead.
+Built on branch `feature/hackathon-filter`.
 
 Trimmed for the lean MVP: only the hackathon filter and basic project search stay. Showcase, tag filters and feed search moved to "For later".
 
 ### Hackathon filter and project search
-- [ ] `GET /api/projects` accepts `q` (name, tagline, description, tags, hackathon name) and a `hackathon` filter, combinable with `status`/`origin`.
-- [ ] Hackathon filter matches case- and spacing-insensitively. Filter options come from hackathon names already on projects; this is a filter, not a hackathon page.
-- [ ] Frontend: search bar on Projects; the "Born at …" label filters Projects by that hackathon; a hackathon filter on Projects and People.
-- [ ] Tests, including that drafts never appear in other users' search results.
-- [ ] Seed data: enough hackathon names and tags that search and the filter have content.
-- [ ] README: walkthrough, feature list, test count.
+- [x] `GET /api/projects` accepts `q` (name, tagline, description, tags, hackathon name) and a `hackathon` filter, combinable with `status`/`origin`.
+- [x] Hackathon filter matches case- and spacing-insensitively. Filter options come from hackathon names already on projects; this is a filter, not a hackathon page.
+- [x] Frontend: search bar on Projects; the "Born at …" label filters Projects by that hackathon; a hackathon filter on Projects and People.
+- [x] Tests, including that drafts never appear in other users' search results.
+- [x] Seed data: enough hackathon names and tags that search and the filter have content.
+- [x] README: walkthrough, feature list, test count.
 
 ## Next
 
 ### Missing features
 - [ ] **Team membership changes:** members can leave a project; owners can remove members. (No endpoint exists today.)
 - [ ] **Input length limits:** no maximum length on posts, comments, bios, messages, etc.
+
+### Security gaps (found 2026-12-24)
+- [ ] Avatars are written into the page without escaping, so a user can run script in other people's browsers.
+- [ ] `GET /api/projects/:id` sends every application and pitch to anyone, not only the owner and the applicant.
+- [ ] Draft projects can be followed, and their roles applied to, by anyone who guesses the ID.
+- [ ] A decided application can be decided again, and accepting one for a filled role still adds a member.
 
 ### Production groundwork
 - [ ] **Migration system:** replace the drop-and-rebuild block in `server/db.js` with versioned migrations. Prerequisite for any schema change.
@@ -55,8 +61,8 @@ Trimmed for the lean MVP: only the hackathon filter and basic project search sta
 
 ### Housekeeping
 - [x] Commit the pending work (brand assets, lockfile rename, docs) on `feature/hackathon-filter` (then named `feature/search-and-showcase`).
-- [ ] Update the README tagline ("for programmers and hackathon builders") to the hackathon-first focus.
-- [ ] Fix `package.json` `"main"`: it points to a nonexistent `index.js`; the entry point is `server/index.js`.
+- [x] Update the README tagline ("for programmers and hackathon builders") to the hackathon-first focus.
+- [x] Fix `package.json` `"main"`: it pointed to a nonexistent `index.js`; the entry point is `server/index.js`.
 
 ## For later (after the pilot)
 
