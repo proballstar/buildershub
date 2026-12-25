@@ -16,6 +16,7 @@ function createApp(dbFile, { demo = process.env.DEMO === '1' } = {}) {
   // Behind a host's proxy, use the visitor's address rather than the proxy's.
   if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY));
   app.disable('x-powered-by');
+  app.get('/health', (req, res) => res.json({ ok: db.prepare('SELECT 1 AS ok').get().ok === 1 }));
   app.use('/api', createApi(db, { demo }));
   app.use(express.static(path.join(__dirname, '..', 'public')));
   app.get(/^\/(?!api).*/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
@@ -24,8 +25,14 @@ function createApp(dbFile, { demo = process.env.DEMO === '1' } = {}) {
 
 if (require.main === module) {
   const port = process.env.PORT || 3000;
-  const { app } = createApp();
-  app.listen(port, () => console.log(`BuildersHub running at http://localhost:${port}`));
+  const { app, db } = createApp();
+  const server = app.listen(port, () => console.log(`BuildersHub running at http://localhost:${port}`));
+  // Hosts send SIGTERM before replacing a server. Finish open requests first.
+  process.on('SIGTERM', () => {
+    server.close(() => { db.close(); process.exit(0); });
+    server.closeIdleConnections();
+    setTimeout(() => process.exit(1), 8000).unref();
+  });
 }
 
 module.exports = { createApp };

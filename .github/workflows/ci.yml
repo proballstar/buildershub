@@ -1,0 +1,34 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t buildershub .
+      - name: Starts, answers, and keeps its data after a restart
+        run: |
+          docker run -d --name app -p 3000:3000 -v data:/data buildershub
+          curl --retry 10 --retry-delay 1 --retry-all-errors -fsS localhost:3000/health
+          curl -fsS -H 'Content-Type: application/json' -d '{"name":"Ada","handle":"ada","email":"ada@example.test","password":"longenough1"}' localhost:3000/api/auth/signup
+          docker restart app
+          curl --retry 10 --retry-delay 1 --retry-all-errors -fsS localhost:3000/api/users | grep Ada

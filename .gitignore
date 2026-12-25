@@ -2,3 +2,5 @@ node_modules/
 data.sqlite*
 test/*.sqlite*
 .DS_Store
+.vercel
+.env*

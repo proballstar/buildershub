@@ -20,12 +20,12 @@ Mark items `[x]` when done, and move anything decided against to "Not doing".
 
 | Area | Today | Intended |
 |---|---|---|
-| Git | `main` holds the initial commit (pushed to `origin`). Work happens on feature branches (`feature/hackathon-filter`, pushed to `origin`); no PRs yet. | Feature branches + PRs into `main`; commit/push only when asked. |
+| Git | `main` holds the initial commit (pushed to `origin`). Work happens on feature branches (`feature/hackathon-filter`, pushed to `origin`); stacked PRs into `main`. | Feature branches + PRs into `main`; commit/push only when asked. |
 | Schema changes | Ordered migrations in `server/db.js` that keep data; an unknown version is refused, never wiped. | Same. |
 | Testing | 47 tests (API, accounts, migrations), run by hand. | Every API change adds a test; tests run in CI. |
 | Auth | Email and password with a session cookie. Demo mode (`DEMO=1`) adds sample accounts and a switcher. Emails are not verified. | Same, plus verified emails and password reset. |
 | Database | Local SQLite file. | SQLite on the host for the pilot; hosted database (likely Postgres) later. |
-| Deployment | Local only. | Hosting, env-based config, CI. |
+| Deployment | Dockerfile, health check, backups and CI are ready; demo previews on Vercel. Not live. | One server with a persistent disk. |
 
 ## Now (decided, next up)
 
@@ -58,7 +58,8 @@ Trimmed for the lean MVP: only the hackathon filter and basic project search sta
 - [x] **Real authentication:** replace the `x-user-id` header and demo user switcher. Today a missing header silently means user 1.
 - [ ] **Email sending:** needed for email verification and a "forgot password" link. Until then the person running the server uses `npm run admin -- new-password <username>`.
 - [ ] **Account deletion:** let people delete their account and what they posted.
-- [ ] **Deployment:** hosting, env-based config, CI running `npm test`. For the pilot, SQLite on a persistent disk is enough (the database path comes from an env var, with backups).
+- [x] **Deployment files:** Dockerfile, health check, backups, and CI running `npm test`.
+- [ ] **Go live (user):** pick a host with a persistent disk, deploy, set up a daily off-site backup.
 - [x] **Reporting and blocking:** report abusive posts, comments, messages or users; block a user (hides their content, stops their messages). Ship alongside real authentication, since real users and DMs need it.
 
 ### Housekeeping
