@@ -20,23 +20,21 @@ Mark items `[x]` when done, and move anything decided against to "Not doing".
 
 | Area | Today | Intended |
 |---|---|---|
-| Git | `main` holds the initial commit (pushed to `origin`). Work happens on feature branches (`feature/hackathon-filter`, pushed to `origin`); stacked PRs into `main`. | Feature branches + PRs into `main`; commit/push only when asked. |
+| Git | Work happens on feature branches with stacked PRs into `main`. | Feature branches + PRs into `main`; commit/push only when asked. |
 | Schema changes | Ordered migrations in `server/db.js` that keep data; an unknown version is refused, never wiped. | Same. |
-| Testing | 47 tests (API, accounts, migrations), run by hand. | Every API change adds a test; tests run in CI. |
+| Testing | 48 tests (API, accounts, migrations), run by CI on every PR and on `main`. | Every API change adds a test; tests run in CI. |
 | Auth | Email and password with a session cookie. Demo mode (`DEMO=1`) adds sample accounts and a switcher. Emails are not verified. | Same, plus verified emails and password reset. |
 | Database | Local SQLite file. | SQLite on the host for the pilot; hosted database (likely Postgres) later. |
 | Deployment | Dockerfile, health check, backups and CI are ready; demo previews on Vercel. Not live. | One server with a persistent disk. |
 
 ## Now (decided, next up)
 
-Built on branch `feature/hackathon-filter`.
-
 Trimmed for the lean MVP: only the hackathon filter and basic project search stay. Showcase, tag filters and feed search moved to "For later".
 
 ### Hackathon filter and project search
 - [x] `GET /api/projects` accepts `q` (name, tagline, description, tags, hackathon name) and a `hackathon` filter, combinable with `status`/`origin`.
 - [x] Hackathon filter matches case- and spacing-insensitively. Filter options come from hackathon names already on projects; this is a filter, not a hackathon page.
-- [x] Frontend: search bar on Projects; the "Born at …" label filters Projects by that hackathon; a hackathon filter on Projects and People.
+- [x] Frontend: search bar on Projects; the "Started at …" label filters Projects by that hackathon; a hackathon filter on Projects and People.
 - [x] Tests, including that drafts never appear in other users' search results.
 - [x] Seed data: enough hackathon names and tags that search and the filter have content.
 - [x] README: walkthrough, feature list, test count.

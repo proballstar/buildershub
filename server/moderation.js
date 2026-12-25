@@ -34,7 +34,7 @@ function createModeration(db) {
   function routes(api) {
     api.get('/blocks', (req, res) => {
       res.json(db.prepare(
-        `SELECT u.id, u.name, u.handle, u.avatar FROM blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = ? ORDER BY u.name`
+        `SELECT u.id, u.name, u.handle FROM blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = ? ORDER BY u.name`
       ).all(req.userId));
     });
 
@@ -60,7 +60,7 @@ function createModeration(db) {
     api.post('/reports', (req, res) => {
       const { target_type: type, target_id: id, reason } = req.body || {};
       const found = findTarget(type, Number(id), req.userId);
-      if (!found) return res.status(404).json({ error: 'There is nothing to report there' });
+      if (!found) return res.status(404).json({ error: 'We could not find that. It may have been deleted.' });
       if (found.authorId === req.userId) return res.status(400).json({ error: 'You cannot report yourself' });
       if (!reason || !reason.trim()) return res.status(400).json({ error: 'Please say what is wrong' });
       const open = db.prepare(`SELECT 1 FROM reports WHERE reporter_id = ? AND target_type = ? AND target_id = ? AND status = 'open'`).get(req.userId, type, Number(id));
@@ -75,7 +75,7 @@ function createModeration(db) {
     });
 
     const adminOnly = (req, res, next) => (req.isAdmin ? next() : res.status(403).json({ error: 'Admins only' }));
-    const person = (id) => db.prepare('SELECT id, name, handle, avatar, suspended FROM users WHERE id = ?').get(id);
+    const person = (id) => db.prepare('SELECT id, name, handle, suspended FROM users WHERE id = ?').get(id);
 
     api.get('/admin/reports', adminOnly, (req, res) => {
       res.json(db.prepare(`SELECT * FROM reports WHERE status = 'open' ORDER BY id`).all()

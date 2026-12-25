@@ -76,7 +76,7 @@ function createAuth(db, { demo = false } = {}) {
   }
 
   const accountOf = (id) => id
-    ? db.prepare('SELECT id, handle, name, avatar, email, is_admin FROM users WHERE id = ?').get(id)
+    ? db.prepare('SELECT id, handle, name, email, is_admin FROM users WHERE id = ?').get(id)
     : null;
 
   function routes(api) {
@@ -88,16 +88,16 @@ function createAuth(db, { demo = false } = {}) {
       const cleanHandle = String(handle || '').trim().toLowerCase();
       if (!name || !name.trim()) return res.status(400).json({ error: 'Please enter your name' });
       if (!/^[a-z0-9_]{3,20}$/.test(cleanHandle)) return res.status(400).json({ error: 'Usernames are 3 to 20 letters, numbers or underscores' });
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 200) return res.status(400).json({ error: 'Please enter a valid email address' });
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return res.status(400).json({ error: 'Please enter a valid email address' });
       if (typeof password !== 'string' || password.length < MIN_PASSWORD || password.length > MAX_PASSWORD)
-        return res.status(400).json({ error: `Passwords need at least ${MIN_PASSWORD} characters` });
+        return res.status(400).json({ error: `Use ${MIN_PASSWORD} to ${MAX_PASSWORD} characters for your password.` });
       if (signups.blocked(req.ip)) return res.status(429).json({ error: 'Too many new accounts from this network. Please try again later.' });
       signups.add(req.ip);
 
       const hash = await hashPassword(password);
       const taken = db.prepare('SELECT email FROM users WHERE email = ? OR handle = ?').get(cleanEmail, cleanHandle);
       if (taken) {
-        return res.status(409).json({ error: taken.email === cleanEmail ? 'That email already has an account. Try logging in.' : 'That username is taken' });
+        return res.status(409).json({ error: taken.email === cleanEmail ? 'That email already has an account. Try logging in.' : 'That username is taken. Try a different one.' });
       }
       const { lastInsertRowid } = db.prepare('INSERT INTO users (handle, name, email, password_hash) VALUES (?,?,?,?)')
         .run(cleanHandle, name.trim(), cleanEmail, hash);
@@ -112,7 +112,7 @@ function createAuth(db, { demo = false } = {}) {
       failedLogins.add(email); // before the slow check, so parallel guesses all count
       const user = db.prepare('SELECT id, password_hash, suspended FROM users WHERE email = ?').get(email);
       if (!(await checkPassword(password, user && user.password_hash))) {
-        return res.status(401).json({ error: 'That email and password don\'t match' });
+        return res.status(401).json({ error: 'That email and password do not match. Check both and try again.' });
       }
       if (user.suspended) return res.status(403).json({ error: 'This account is suspended' });
       failedLogins.clear(email);
@@ -137,7 +137,7 @@ function createAuth(db, { demo = false } = {}) {
         res.json({ user: accountOf(user.id), demo });
       });
       api.get('/auth/demo', (req, res) => {
-        res.json(db.prepare('SELECT id, name, avatar FROM users WHERE password_hash IS NULL AND suspended = 0 ORDER BY id').all());
+        res.json(db.prepare('SELECT id, name FROM users WHERE password_hash IS NULL AND suspended = 0 ORDER BY id').all());
       });
     }
   }

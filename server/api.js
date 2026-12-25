@@ -10,12 +10,18 @@ const POST_KINDS = ['post', 'teammates', 'update', 'launch'];
 
 // Longest text accepted per field, whichever request it arrives in.
 const MAX_LENGTH = {
-  name: 80, headline: 120, bio: 1000, skills: 300, location: 100, avatar: 16,
+  name: 80, headline: 120, bio: 1000, skills: 300, location: 100,
   tagline: 160, description: 5000, tags: 200, hackathon_name: 100,
   title: 100, role_title: 80, pitch: 2000, message: 1000,
   body: 5000, link_label: 120,
   github_url: 500, devpost_url: 500, discord_url: 500, link_url: 500,
   email: 200, handle: 20, reason: 1000,
+};
+
+// What the forms call each field, for error messages.
+const LABEL = {
+  handle: 'username', body: 'text', bio: 'bio', hackathon_name: 'hackathon name', link_label: 'link text', link_url: 'link',
+  github_url: 'GitHub link', devpost_url: 'Devpost link', discord_url: 'Discord link', title: 'role', role_title: 'role',
 };
 
 // Readable without an account, so a project page can be shared. Everything else needs a login.
@@ -29,9 +35,9 @@ function createApi(db, { demo = false } = {}) {
     for (const [field, max] of Object.entries(MAX_LENGTH)) {
       const value = req.body?.[field];
       if (value === undefined || value === null) continue;
-      const label = field.replace('_', ' ');
+      const label = LABEL[field] || field;
       if (typeof value !== 'string') return res.status(400).json({ error: `The ${label} must be text` });
-      if (value.length > max) return res.status(400).json({ error: `The ${label} is ${value.length} characters long. The limit is ${max}.` });
+      if (value.length > max) return res.status(400).json({ error: `The ${label} is too long (${value.length} characters). Keep it under ${max}.` });
     }
     next();
   });
@@ -49,14 +55,14 @@ function createApi(db, { demo = false } = {}) {
   });
   moderationRoutes(api);
 
-  const userCols = 'id, handle, name, avatar, headline, bio, skills, location, github_url, availability';
+  const userCols = 'id, handle, name, headline, bio, skills, location, github_url, availability';
   const getUser = db.prepare(`SELECT ${userCols} FROM users WHERE id = ?`);
+  const getActiveUser = db.prepare(`SELECT ${userCols} FROM users WHERE id = ? AND suspended = 0`);
 
   // A user this person may see and contact: not suspended, not blocked either way.
   function findUser(id, meId) {
-    const u = getUser.get(id);
-    const suspended = u && db.prepare('SELECT suspended FROM users WHERE id = ?').get(u.id).suspended;
-    return u && !suspended && !areBlocked(u.id, meId) ? u : undefined;
+    const u = getActiveUser.get(id);
+    return u && !areBlocked(u.id, meId) ? u : undefined;
   }
 
   function validUrl(u) {
@@ -65,7 +71,7 @@ function createApi(db, { demo = false } = {}) {
   }
   function badUrls(obj, fields) {
     const bad = fields.filter(f => !validUrl(obj[f]));
-    return bad.length ? `Invalid URL in ${bad.join(', ')} — must start with http:// or https://` : null;
+    return bad.length ? `The ${bad.map((f) => LABEL[f]).join(' and ')} must start with http:// or https://` : null;
   }
 
   // A project this user may see, or undefined. Someone else's draft or a suspended
@@ -93,7 +99,7 @@ function createApi(db, { demo = false } = {}) {
   function projectSummary(p, meId) {
     const members = db.prepare(
       `SELECT pm.role AS member_role, u.* FROM project_members pm JOIN users u ON u.id = pm.user_id WHERE pm.project_id = ?`
-    ).all(p.id).map(({ member_role, ...u }) => ({ role: member_role, user: { id: u.id, handle: u.handle, name: u.name, avatar: u.avatar } }));
+    ).all(p.id).map(({ member_role, ...u }) => ({ role: member_role, user: { id: u.id, handle: u.handle, name: u.name } }));
     const openRoles = db.prepare('SELECT * FROM open_roles WHERE project_id = ? AND filled = 0').all(p.id);
     const followerCount = db.prepare('SELECT COUNT(*) c FROM project_follows WHERE project_id = ?').get(p.id).c;
     const isFollowing = !!db.prepare('SELECT 1 FROM project_follows WHERE user_id = ? AND project_id = ?').get(meId, p.id);
@@ -156,8 +162,8 @@ function createApi(db, { demo = false } = {}) {
     if (!AVAILABILITY.includes(b.availability)) return res.status(400).json({ error: 'Invalid availability' });
     const urlErr = badUrls(b, ['github_url']);
     if (urlErr) return res.status(400).json({ error: urlErr });
-    db.prepare(`UPDATE users SET name=?, headline=?, bio=?, skills=?, location=?, github_url=?, avatar=?, availability=? WHERE id=?`)
-      .run(String(b.name).trim(), b.headline || '', b.bio || '', b.skills || '', b.location || '', b.github_url || '', b.avatar || cur.avatar, b.availability, meId);
+    db.prepare(`UPDATE users SET name=?, headline=?, bio=?, skills=?, location=?, github_url=?, availability=? WHERE id=?`)
+      .run(String(b.name).trim(), b.headline || '', b.bio || '', b.skills || '', b.location || '', b.github_url || '', b.availability, meId);
     res.json(getUser.get(meId));
   });
 
@@ -187,10 +193,10 @@ function createApi(db, { demo = false } = {}) {
   });
 
   function validatePost(b, meId) {
-    if (!b.body || !b.body.trim()) return 'Post body is required';
-    if (!POST_KINDS.includes(b.kind)) return 'Invalid post kind';
-    if (b.visibility && !VISIBILITIES.includes(b.visibility)) return 'Invalid visibility';
-    if (!validUrl(b.link_url)) return 'Invalid URL in link_url — must start with http:// or https://';
+    if (!b.body || !b.body.trim()) return { code: 400, msg: 'Write something before posting.' };
+    if (!POST_KINDS.includes(b.kind)) return { code: 400, msg: 'Invalid post kind' };
+    if (b.visibility && !VISIBILITIES.includes(b.visibility)) return { code: 400, msg: 'Invalid visibility' };
+    if (!validUrl(b.link_url)) return { code: 400, msg: 'The link must start with http:// or https://' };
     if (b.project_id) {
       const member = db.prepare('SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ?').get(b.project_id, meId);
       if (!member) return { code: 403, msg: 'Only project members can post updates' };
@@ -202,7 +208,8 @@ function createApi(db, { demo = false } = {}) {
     const meId = me(req);
     const b = { kind: 'post', visibility: 'public', link_url: '', link_label: '', project_id: null, ...(req.body || {}) };
     const err = validatePost(b, meId);
-    if (err) return typeof err === 'string' ? res.status(400).json({ error: err }) : res.status(err.code).json({ error: err.msg });
+    if (err) return res.status(err.code).json({ error: err.msg });
+    if (b.kind === 'update' && !b.project_id) return res.status(400).json({ error: 'Pick the project this update is about.' });
     const info = db.prepare('INSERT INTO posts (author_id, project_id, kind, visibility, body, link_url, link_label) VALUES (?,?,?,?,?,?,?)')
       .run(meId, b.project_id, b.kind, b.visibility, b.body.trim(), b.link_url, b.link_label);
     const post = db.prepare('SELECT * FROM posts WHERE id = ?').get(info.lastInsertRowid);
@@ -222,7 +229,7 @@ function createApi(db, { demo = false } = {}) {
     if (p.author_id !== meId) return res.status(403).json({ error: 'You can only edit your own posts' });
     const b = { ...p, ...(req.body || {}) };
     const err = validatePost(b, meId);
-    if (err) return typeof err === 'string' ? res.status(400).json({ error: err }) : res.status(err.code).json({ error: err.msg });
+    if (err) return res.status(err.code).json({ error: err.msg });
     db.prepare('UPDATE posts SET body=?, link_url=?, link_label=?, visibility=? WHERE id=?')
       .run(b.body.trim(), b.link_url || '', b.link_label || '', b.visibility, p.id);
     res.json(postWithAuthor(db.prepare('SELECT * FROM posts WHERE id = ?').get(p.id), meId));
@@ -245,7 +252,7 @@ function createApi(db, { demo = false } = {}) {
     if (!p) return res.status(404).json({ error: 'Post not found' });
     if ((p.visibility === 'draft' && p.author_id !== meId) || areBlocked(p.author_id, meId)) return res.status(404).json({ error: 'Post not found' });
     const { body } = req.body || {};
-    if (!body || !body.trim()) return res.status(400).json({ error: 'Comment body is required' });
+    if (!body || !body.trim()) return res.status(400).json({ error: 'Write a comment before posting.' });
     const info = db.prepare('INSERT INTO comments (post_id, author_id, body) VALUES (?,?,?)').run(p.id, meId, body.trim());
     const actor = getUser.get(meId);
     notify(p.author_id, meId, 'comment', `${actor.name} commented on your post`, '#/feed');
@@ -259,7 +266,7 @@ function createApi(db, { demo = false } = {}) {
     if (!c) return res.status(404).json({ error: 'Comment not found' });
     if (c.author_id !== meId) return res.status(403).json({ error: 'You can only edit your own comments' });
     const { body } = req.body || {};
-    if (!body || !body.trim()) return res.status(400).json({ error: 'Comment body is required' });
+    if (!body || !body.trim()) return res.status(400).json({ error: 'Write a comment before posting.' });
     db.prepare('UPDATE comments SET body = ? WHERE id = ?').run(body.trim(), c.id);
     res.json({ ...db.prepare('SELECT * FROM comments WHERE id = ?').get(c.id), author: getUser.get(meId), is_mine: true });
   });
@@ -396,7 +403,7 @@ function createApi(db, { demo = false } = {}) {
     if (!p) return res.status(404).json({ error: 'Project not found' });
     if (p.owner_id !== meId) return res.status(403).json({ error: 'Only the owner can add roles' });
     const { title, description = '' } = req.body || {};
-    if (!title || !title.trim()) return res.status(400).json({ error: 'Role title is required' });
+    if (!title || !title.trim()) return res.status(400).json({ error: 'Enter a name for the role.' });
     const info = db.prepare('INSERT INTO open_roles (project_id, title, description) VALUES (?,?,?)').run(p.id, title.trim(), description);
     res.status(201).json(db.prepare('SELECT * FROM open_roles WHERE id = ?').get(info.lastInsertRowid));
   });
@@ -437,7 +444,7 @@ function createApi(db, { demo = false } = {}) {
     const ctx = roleOwnerGuard(req, res);
     if (!ctx) return;
     const b = { ...ctx.role, ...(req.body || {}) };
-    if (!b.title || !b.title.trim()) return res.status(400).json({ error: 'Role title is required' });
+    if (!b.title || !b.title.trim()) return res.status(400).json({ error: 'Enter a name for the role.' });
     db.prepare('UPDATE open_roles SET title=?, description=?, filled=? WHERE id=?')
       .run(b.title.trim(), b.description || '', b.filled ? 1 : 0, ctx.role.id);
     res.json(db.prepare('SELECT * FROM open_roles WHERE id = ?').get(ctx.role.id));
@@ -490,7 +497,7 @@ function createApi(db, { demo = false } = {}) {
       }
     })();
     notify(app.applicant_id, meId, 'application_decision',
-      `Your application to ${role.title} on ${p.name} was ${status}${status === 'accepted' ? ' 🎉' : ''}`, `#/projects/${p.id}`);
+      `Your application for ${role.title} on ${p.name} was ${status === 'accepted' ? 'accepted' : 'declined'}`, `#/projects/${p.id}`);
     res.json(db.prepare('SELECT * FROM applications WHERE id = ?').get(app.id));
   });
 
@@ -589,7 +596,7 @@ function createApi(db, { demo = false } = {}) {
     if (!other) return res.status(404).json({ error: 'User not found' });
     if (other.id === meId) return res.status(400).json({ error: 'You cannot message yourself' });
     const { body } = req.body || {};
-    if (!body || !body.trim()) return res.status(400).json({ error: 'Message body is required' });
+    if (!body || !body.trim()) return res.status(400).json({ error: 'Write a message before sending.' });
     const info = db.prepare('INSERT INTO messages (sender_id, recipient_id, body) VALUES (?,?,?)').run(meId, other.id, body.trim());
     const actor = getUser.get(meId);
     notify(other.id, meId, 'message', `New message from ${actor.name}`, `#/messages/${meId}`);
@@ -619,7 +626,7 @@ function createApi(db, { demo = false } = {}) {
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));
   // Express recognises error handlers by their four arguments.
   api.use((err, req, res, next) => {
-    if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'That request could not be read' });
+    if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'We could not read that request. Check what you entered and try again.' });
     console.error(err);
     res.status(500).json({ error: 'Something went wrong on our side. Please try again.' });
   });
