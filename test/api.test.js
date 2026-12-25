@@ -434,3 +434,70 @@ test('drafts stay out of search, filters and hackathon options for everyone else
   assert.deepEqual(await names('/api/projects?q=otter', 7), ['Hidden Otter']);
   assert.ok((await names('/api/hackathons', 7)).includes('SecretHacks 2027'));
 });
+
+test('only the owner and the applicant can read a pitch', async () => {
+  const roles = async (user) => (await (await req('GET', '/api/projects/1', { user })).json()).roles;
+  const pitches = (list) => list.flatMap(r => r.applications.map(a => a.applicant_id));
+  assert.ok(pitches(await roles(1)).length >= 1, 'the owner sees applications');
+  assert.deepEqual(pitches(await roles(3)), [3], 'an applicant sees only their own');
+  assert.deepEqual(pitches(await roles(6)), [], 'others see none');
+});
+
+test('a draft project cannot be followed, joined or found by others', async () => {
+  const p = await (await req('POST', '/api/projects', { user: 7, body: { name: 'Quiet', visibility: 'draft' } })).json();
+  const role = await (await req('POST', `/api/projects/${p.id}/roles`, { user: 7, body: { title: 'Anyone' } })).json();
+  assert.equal((await req('POST', `/api/projects/${p.id}/follow`, { user: 2 })).status, 404);
+  assert.equal((await req('POST', `/api/roles/${role.id}/apply`, { user: 2, body: {} })).status, 404);
+});
+
+test('an application is decided once, and a filled role takes nobody else', async () => {
+  const p = await (await req('POST', '/api/projects', { user: 6, body: { name: 'OneSeat' } })).json();
+  const role = await (await req('POST', `/api/projects/${p.id}/roles`, { user: 6, body: { title: 'Dev' } })).json();
+  const apply = async (user) => (await (await req('POST', `/api/roles/${role.id}/apply`, { user, body: {} })).json()).id;
+  const [a, b] = [await apply(2), await apply(3)];
+  const decide = (id, status) => req('PATCH', `/api/applications/${id}`, { user: 6, body: { status } });
+  assert.equal((await decide(a, 'accepted')).status, 200);
+  assert.equal((await decide(a, 'rejected')).status, 400);
+  assert.equal((await decide(b, 'accepted')).status, 400);
+  assert.equal((await decide(b, 'rejected')).status, 200);
+});
+
+test('members can leave, owners can remove members, and the role reopens', async () => {
+  const p = await (await req('POST', '/api/projects', { user: 6, body: { name: 'Doors' } })).json();
+  const role = await (await req('POST', `/api/projects/${p.id}/roles`, { user: 6, body: { title: 'Dev' } })).json();
+  const join = async () => {
+    const r = await req('POST', `/api/roles/${role.id}/apply`, { user: 2, body: {} });
+    assert.equal(r.status, 201);
+    await req('PATCH', `/api/applications/${(await r.json()).id}`, { user: 6, body: { status: 'accepted' } });
+  };
+  const detail = async () => (await req('GET', `/api/projects/${p.id}`, { user: 6 })).json();
+  const remove = (target, user) => req('DELETE', `/api/projects/${p.id}/members/${target}`, { user });
+
+  await join();
+  assert.equal((await remove(2, 3)).status, 403, 'a stranger cannot remove a member');
+  assert.equal((await remove(6, 2)).status, 403, 'a member cannot remove the owner');
+  assert.equal((await remove(6, 6)).status, 400, 'the owner cannot leave');
+  assert.equal((await remove(2, 2)).status, 200, 'a member can leave');
+  let d = await detail();
+  assert.equal(d.members.length, 1);
+  assert.equal(d.roles[0].filled, 0);
+  assert.equal((await req('POST', '/api/posts', { user: 2, body: { body: 'still here', project_id: p.id } })).status, 403);
+
+  await join();
+  assert.equal((await remove(2, 6)).status, 200, 'the owner can remove a member');
+  assert.equal((await remove(2, 6)).status, 404);
+  const notifs = await (await req('GET', '/api/notifications', { user: 2 })).json();
+  assert.ok(notifs.some(n => n.type === 'member_removed'));
+});
+
+test('text that is too long or not text is refused with a clear message', async () => {
+  let r = await req('POST', '/api/posts', { body: { body: 'x'.repeat(5001) } });
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /5001 characters.*limit is 5000/);
+  assert.equal((await req('POST', '/api/posts', { body: { body: 'x'.repeat(5000), visibility: 'draft' } })).status, 201);
+  assert.equal((await req('POST', '/api/posts', { body: { body: 42 } })).status, 400);
+  assert.equal((await req('PATCH', '/api/users/1', { body: { avatar: '<img src=x onerror=alert(1)>' } })).status, 400);
+  r = await fetch(base + '/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{oops' });
+  assert.equal(r.status, 400);
+  assert.ok((await r.json()).error);
+});
