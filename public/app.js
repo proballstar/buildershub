@@ -2,18 +2,32 @@
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
 
-// ---------- demo identity ----------
-let ME = Number(localStorage.getItem('bh_me') || 1);
+// ---------- who is logged in ----------
+let ACCOUNT = null; // null for visitors
+let ME = 0;
+let DEMO = false;
+function setAccount({ user, demo }) {
+  ACCOUNT = user;
+  ME = user ? user.id : 0;
+  DEMO = demo;
+}
 
 // ---------- helpers ----------
 async function api(path, opts = {}) {
   const res = await fetch('/api' + path, {
-    headers: { 'Content-Type': 'application/json', 'x-user-id': ME },
+    headers: { 'Content-Type': 'application/json' },
     ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    // Remember the page, so logging in returns to it.
+    if (!/^#\/(login|signup)/.test(location.hash)) sessionStorage.setItem('bh_next', location.hash);
+    if (ME) setAccount({ user: null, demo: DEMO });
+    renderAccount();
+    location.hash = '#/login';
+  }
   if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
   return data;
 }
@@ -75,6 +89,9 @@ function personRow(u, sub) {
     </div>`;
 }
 
+const reportButton = (type, id) =>
+  `<button class="text-btn" data-report="${type}" data-id="${id}">Report</button>`;
+
 function commentBlock(p) {
   const items = p.comments.map(c => `<div class="comment" id="comment-${c.id}">
       <a class="avatar sm" href="#/users/${c.author.id}">${esc(c.author.avatar)}</a>
@@ -85,14 +102,15 @@ function commentBlock(p) {
       ${c.is_mine ? `<span class="row-actions">
         <button class="icon-btn" data-editcomment="${c.id}" title="Edit">✏️</button>
         <button class="icon-btn" data-delcomment="${c.id}" title="Delete">🗑️</button></span>`
-      : (p.is_mine ? `<span class="row-actions"><button class="icon-btn" data-delcomment="${c.id}" title="Delete">🗑️</button></span>` : '')}
+      : ME ? `<span class="row-actions">${p.is_mine ? `<button class="icon-btn" data-delcomment="${c.id}" title="Delete">🗑️</button>` : ''}
+        ${reportButton('comment', c.id)}</span>` : ''}
     </div>`).join('');
   return `<div class="comments">
     ${items}
-    <form class="comment-form" data-commentpost="${p.id}">
-      <input type="text" placeholder="Add a comment…" autocomplete="off">
+    ${ME ? `<form class="comment-form" data-commentpost="${p.id}">
+      <input type="text" placeholder="Add a comment…" aria-label="Add a comment" autocomplete="off">
       <button class="btn btn-sm">Reply</button>
-    </form>
+    </form>` : ''}
   </div>`;
 }
 
@@ -101,7 +119,7 @@ function postCard(p) {
       ${p.visibility === 'draft' ? `<button class="btn btn-sm btn-primary" data-publish="${p.id}">Publish</button>` : ''}
       <button class="icon-btn" data-editpost="${p.id}" title="Edit">✏️</button>
       <button class="icon-btn" data-delpost="${p.id}" title="Delete">🗑️</button>
-    </span>` : '';
+    </span>` : ME ? `<span class="row-actions">${reportButton('post', p.id)}</span>` : '';
   return `<article class="card post" id="post-${p.id}">
     <div class="post-head">
       ${personRow(p.author, `${timeAgo(p.created_at)}`)}</div>
@@ -150,12 +168,16 @@ function inlineEdit(container, initial, onSave) {
 const pages = {};
 
 pages.feed = async () => {
-  const [posts, invites] = await Promise.all([api('/feed'), api('/invitations')]);
+  const [posts, invites] = await Promise.all([api('/feed'), ME ? api('/invitations') : []]);
   const inviteBanner = invites.length ? `<div class="card" style="border-left:4px solid var(--accent)">
       <h3>📩 You have ${invites.length} project invitation${invites.length > 1 ? 's' : ''}</h3>
       ${invites.map(inviteRow).join('')}</div>` : '';
-  return `<div class="page-title"><h1>Home</h1><a class="btn btn-primary btn-sm" href="#/create">Share something</a></div>
-    <div class="stack">${inviteBanner}${posts.length ? posts.map(postCard).join('') : emptyView('📭', 'No posts yet', 'Be the first to share a build or find teammates.')}</div>`;
+  const welcome = ME ? '' : `<div class="card">
+      <h2 style="margin:0 0 4px;font-size:20px">Find teammates for your next hackathon</h2>
+      <p style="margin:0 0 12px">Post your project, list the roles you need, and keep building together after the weekend.</p>
+      <a class="btn btn-primary" href="#/signup">Sign up</a> <a class="btn" href="#/projects">See projects</a></div>`;
+  return `<div class="page-title"><h1>Home</h1>${ME ? '<a class="btn btn-primary btn-sm" href="#/create">Share something</a>' : ''}</div>
+    <div class="stack">${welcome}${inviteBanner}${posts.length ? posts.map(postCard).join('') : emptyView('📭', 'No posts yet', 'Be the first to share a build or find teammates.')}</div>`;
 };
 
 function inviteRow(i) {
@@ -243,6 +265,8 @@ pages.project = async (id) => {
     } else if (r.my_application) {
       actions = `<div class="application">Your application: ${statusPill(r.my_application.status)}
         ${r.my_application.status === 'pending' ? `<button class="btn btn-sm btn-danger" data-withdraw="${r.my_application.id}" style="margin-left:8px">Withdraw</button>` : ''}</div>`;
+    } else if (!r.filled && !ME) {
+      actions = `<div class="application"><a href="#/login">Log in to apply</a></div>`;
     } else if (!r.filled && !p.is_member) {
       actions = `<div class="application">
         <textarea id="pitch-${r.id}" placeholder="Why are you a great fit? (optional)" style="min-height:60px"></textarea>
@@ -312,6 +336,7 @@ pages.project = async (id) => {
         ${p.devpost_url ? `<a href="${esc(p.devpost_url)}" target="_blank" rel="noopener">🏅 Devpost</a>` : ''}
         ${p.discord_url ? `<a href="${esc(p.discord_url)}" target="_blank" rel="noopener">💬 Discord</a>` : ''}
         ${p.is_member ? '' : `<button class="btn btn-sm ${p.is_following ? '' : 'btn-primary'}" data-pfollow="${p.id}">${p.is_following ? '⭐ Following' : '☆ Follow project'}</button>`}
+        ${ME && !p.is_owner ? reportButton('project', p.id) : ''}
       </div>
       <p style="white-space:pre-wrap">${esc(p.description)}</p>
       <div class="section-h">Team</div>${memberList}
@@ -371,7 +396,9 @@ pages.user = async (id) => {
       <div style="display:flex;gap:8px">
         <button class="btn ${u.is_following ? '' : 'btn-primary'}" data-follow="${u.id}">${u.is_following ? 'Following ✓' : 'Follow'}</button>
         <a class="btn" href="#/messages/${u.id}">Message</a>
-      </div>`}
+      </div>
+      ${ME ? `<div style="flex-basis:100%">${reportButton('user', u.id)}
+        <button class="text-btn" data-block="${u.id}">Block</button></div>` : ''}`}
     </div>
     <div class="section-h">Projects</div>
     ${u.projects.length ? `<div class="grid">${u.projects.map(projectCard).join('')}</div>` : emptyView('🚧', 'No projects yet')}
@@ -380,7 +407,7 @@ pages.user = async (id) => {
 };
 
 pages.editProfile = async () => {
-  const u = await api('/users/' + ME);
+  const [u, blocked] = await Promise.all([api('/users/' + ME), api('/blocks')]);
   return `<div class="page-title"><h1>Edit profile</h1></div>
     <div class="card">
       <label>Name *</label><input type="text" id="ep-name" value="${esc(u.name)}">
@@ -400,7 +427,47 @@ pages.editProfile = async () => {
       <div class="form-error" id="ep-error"></div>
       <button class="btn btn-primary" id="ep-save">Save profile</button>
       <a class="btn" href="#/users/${ME}">Cancel</a>
-    </div>`;
+    </div>
+    ${blocked.length ? `<div class="section-h">People you blocked</div><div class="card">${blocked.map(b => `<div class="person-row">
+      <div class="who"><b>${esc(b.name)}</b> <span class="muted small">@${esc(b.handle)}</span></div>
+      <button class="btn btn-sm" data-unblock="${b.id}" aria-label="Unblock ${esc(b.name)}">Unblock</button></div>`).join('')}</div>` : ''}`;
+};
+
+pages.login = async () => `<form class="card auth" data-auth="login">
+    <h1>Log in</h1>
+    <label for="au-email">Email</label><input type="email" id="au-email" name="email" autocomplete="email" required>
+    <label for="au-password">Password</label><input type="password" id="au-password" name="password" autocomplete="current-password" required>
+    <div class="form-error" role="alert"></div>
+    <button class="btn btn-primary">Log in</button>
+    <p class="small">New here? <a href="#/signup">Sign up</a></p>
+  </form>`;
+
+pages.signup = async () => `<form class="card auth" data-auth="signup">
+    <h1>Sign up</h1>
+    <label for="au-name">Name</label><input type="text" id="au-name" name="name" autocomplete="name" maxlength="80" required>
+    <label for="au-handle">Username</label><input type="text" id="au-handle" name="handle" autocomplete="username" autocapitalize="none"
+      minlength="3" maxlength="20" pattern="[A-Za-z0-9_]+" title="Letters, numbers and underscores" required>
+    <label for="au-email">Email</label><input type="email" id="au-email" name="email" autocomplete="email" required>
+    <div class="muted small">Only used to log in. Other people never see it.</div>
+    <label for="au-password">Password</label><input type="password" id="au-password" name="password" autocomplete="new-password" minlength="8" required>
+    <div class="muted small">At least 8 characters</div>
+    <div class="form-error" role="alert"></div>
+    <button class="btn btn-primary">Create account</button>
+    <p class="small">Already have an account? <a href="#/login">Log in</a></p>
+  </form>`;
+
+pages.reports = async () => {
+  const reports = await api('/admin/reports');
+  return `<div class="page-title"><h1>Reports</h1></div>
+    ${reports.length ? `<div class="stack">${reports.map(r => `<article class="card">
+      <div class="muted small">${esc(r.reporter.name)} reported a ${esc(r.target_type)} by <b>${esc(r.author.name)}</b> (@${esc(r.author.handle)}${r.author.suspended ? ', suspended' : ''}) · ${timeAgo(r.created_at)}</div>
+      <p><b>Reason:</b> ${esc(r.reason)}</p>
+      <blockquote class="snapshot">${esc(r.snapshot)}</blockquote>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" data-decidereport="${r.id}" data-action="dismiss">Dismiss</button>
+        ${['post', 'comment'].includes(r.target_type) ? `<button class="btn btn-sm btn-danger" data-decidereport="${r.id}" data-action="remove">Delete ${esc(r.target_type)}</button>` : ''}
+        <button class="btn btn-sm btn-danger" data-decidereport="${r.id}" data-action="suspend">Suspend ${esc(r.author.name)}</button>
+      </div></article>`).join('')}</div>` : emptyView('✅', 'No open reports')}`;
 };
 
 pages.create = async (tab = 'post') => {
@@ -477,7 +544,7 @@ pages.messages = async (otherId) => {
         <div class="who"><div class="name">${esc(t.user.name)}</div><div class="muted small">${esc(t.user.headline)}</div></div>
       </div>
       <div class="chat-log" id="chat-log">
-        ${t.messages.length ? t.messages.map(m => `<div class="bubble ${m.sender_id === ME ? 'mine' : 'theirs'}">${esc(m.body)}<time>${timeAgo(m.created_at)}</time></div>`).join('')
+        ${t.messages.length ? t.messages.map(m => `<div class="bubble ${m.sender_id === ME ? 'mine' : 'theirs'}">${esc(m.body)}<time>${timeAgo(m.created_at)}</time>${m.sender_id === ME ? '' : reportButton('message', m.id)}</div>`).join('')
           : `<div class="empty">👋 Say hi to ${esc(t.user.name.split(' ')[0])}!</div>`}
       </div>
       <form class="chat-input" id="chat-form" data-other="${t.user.id}">
@@ -538,6 +605,9 @@ async function route() {
       case 'edit-profile': $app.innerHTML = await pages.editProfile(); break;
       case 'create': $app.innerHTML = await pages.create((query.get('tab') || 'post').replace(/[^a-z]/g, '')); break;
       case 'messages': $app.innerHTML = await pages.messages(arg ? Number(arg) : null); break;
+      case 'login': $app.innerHTML = await pages.login(); break;
+      case 'signup': $app.innerHTML = await pages.signup(); break;
+      case 'reports': $app.innerHTML = await pages.reports(); break;
       case 'notifications': $app.innerHTML = await pages.notifications(); break;
       default: $app.innerHTML = emptyView('🤔', 'Page not found', '<a href="#/feed">Back home</a>');
     }
@@ -555,13 +625,34 @@ const curProjectId = () => location.hash.slice(1).split('?')[0].split('/').filte
 // ---------- event delegation ----------
 document.addEventListener('click', async (e) => {
   const t = e.target.closest(
-    '[data-follow],[data-pfollow],[data-apply],[data-withdraw],[data-decide],[data-invite],[data-setstatus],[data-setvis],' +
+    '[data-report],[data-block],[data-unblock],[data-decidereport],#log-out,[data-follow],[data-pfollow],[data-apply],[data-withdraw],[data-decide],[data-invite],[data-setstatus],[data-setvis],' +
     '[data-pfilter],[data-ofilter],[data-afilter],[data-ctab],[data-thread],[data-publish],[data-editpost],[data-delpost],' +
     '[data-editcomment],[data-delcomment],[data-editrole],[data-delrole],[data-delproject],[data-delmember],' +
     '#add-role,#send-invite,#post-update,#p-submit,#pr-submit,#pr-save,#ep-save');
   if (!t) return;
   try {
-    if (t.dataset.follow) {
+    if (t.id === 'log-out') {
+      await api('/auth/logout', { method: 'POST' });
+      setAccount({ user: null, demo: DEMO }); renderAccount();
+      location.hash = '#/feed'; route();
+    } else if (t.dataset.report) {
+      const reason = prompt(`What is wrong with this ${t.dataset.report === 'user' ? 'person' : t.dataset.report}? Only the admins will see your answer.`);
+      if (!reason) return;
+      await api('/reports', { method: 'POST', body: { target_type: t.dataset.report, target_id: Number(t.dataset.id), reason } });
+      toast('Thanks. An admin will look at it.');
+    } else if (t.dataset.block) {
+      if (!confirm('Block this person? You won\'t see each other or be able to message. You can undo it from Edit profile.')) return;
+      await api(`/users/${t.dataset.block}/block`, { method: 'POST' });
+      toast('Blocked'); location.hash = '#/people';
+    } else if (t.dataset.unblock) {
+      await api(`/users/${t.dataset.unblock}/block`, { method: 'DELETE' });
+      toast('Unblocked'); route();
+    } else if (t.dataset.decidereport) {
+      const { action } = t.dataset;
+      if (action === 'suspend' && !confirm('Suspend this account? They will be logged out and their posts hidden.')) return;
+      await api(`/admin/reports/${t.dataset.decidereport}`, { method: 'POST', body: { action } });
+      toast('Done'); route();
+    } else if (t.dataset.follow) {
       const r = await api(`/users/${t.dataset.follow}/follow`, { method: 'POST' });
       toast(r.following ? 'Following!' : 'Unfollowed'); route();
     } else if (t.dataset.pfollow) {
@@ -711,7 +802,7 @@ document.addEventListener('click', async (e) => {
       };
       try {
         await api('/users/' + ME, { method: 'PATCH', body });
-        toast('Profile saved'); initSwitcher(); location.hash = '#/users/' + ME;
+        toast('Profile saved'); await loadAccount(); location.hash = '#/users/' + ME;
       } catch (err) { document.getElementById('ep-error').textContent = err.message; }
       return;
     }
@@ -749,7 +840,23 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('submit', async (e) => {
-  if (e.target.id === 'chat-form') {
+  if (e.target.dataset.auth) {
+    e.preventDefault();
+    const form = e.target;
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      setAccount(await api('/auth/' + form.dataset.auth, { method: 'POST', body: Object.fromEntries(new FormData(form)) }));
+      renderAccount();
+      const next = sessionStorage.getItem('bh_next') || '#/feed';
+      sessionStorage.removeItem('bh_next');
+      if (form.dataset.auth === 'signup') toast('Welcome! Add your skills so teammates can find you.');
+      location.hash = form.dataset.auth === 'signup' ? '#/edit-profile' : next;
+    } catch (err) {
+      form.querySelector('.form-error').textContent = err.message;
+      button.disabled = false;
+    }
+  } else if (e.target.id === 'chat-form') {
     e.preventDefault();
     const input = document.getElementById('chat-body');
     if (!input.value.trim()) return;
@@ -770,6 +877,7 @@ document.addEventListener('submit', async (e) => {
 
 // ---------- badges & user switcher ----------
 async function refreshBadges() {
+  if (!ME) return;
   try {
     const b = await api('/badges');
     for (const k of ['messages', 'notifications']) {
@@ -780,17 +888,43 @@ async function refreshBadges() {
   } catch { /* non-fatal */ }
 }
 
-async function initSwitcher() {
-  const sel = document.getElementById('user-switcher');
-  const users = await api('/users');
-  sel.innerHTML = users.map(u => `<option value="${u.id}" ${u.id === ME ? 'selected' : ''}>${esc(u.avatar)} ${esc(u.name)}</option>`).join('');
-  sel.onchange = () => {
-    ME = Number(sel.value);
-    localStorage.setItem('bh_me', ME);
-    toast('Now browsing as ' + sel.options[sel.selectedIndex].text);
-    route();
+async function loadAccount() {
+  setAccount(await api('/auth/me'));
+  await renderAccount();
+}
+
+async function renderAccount() {
+  document.querySelectorAll('[data-members]').forEach((el) => el.classList.toggle('hidden', !ME));
+  const box = document.getElementById('account');
+  box.innerHTML = ME ? `
+      ${ACCOUNT.is_admin ? '<a href="#/reports">Reports</a>' : ''}
+      <a class="btn btn-primary btn-sm" href="#/create">+ Create</a>
+      <a href="#/users/${ME}" aria-label="Your profile"><span class="avatar sm">${esc(ACCOUNT.avatar)}</span> <span class="account-name">${esc(ACCOUNT.name.split(' ')[0])}</span></a>
+      <button class="btn btn-sm" id="log-out">Log out</button>`
+    : `<a class="btn btn-sm" href="#/login">Log in</a> <a class="btn btn-primary btn-sm" href="#/signup">Sign up</a>`;
+  if (DEMO) await renderDemoSwitcher(box);
+}
+
+// Demo mode only: step into any sample person's account to see both sides of a flow.
+async function renderDemoSwitcher(box) {
+  const people = await api('/auth/demo');
+  const select = document.createElement('select');
+  select.id = 'user-switcher';
+  select.setAttribute('aria-label', 'Demo: view as');
+  select.innerHTML = '<option value="">Demo: view as…</option>' + people.map((u) =>
+    `<option value="${u.id}" ${u.id === ME ? 'selected' : ''}>${esc(u.avatar)} ${esc(u.name)}</option>`).join('');
+  select.onchange = async () => {
+    if (!select.value) return;
+    try {
+      setAccount(await api('/auth/demo', { method: 'POST', body: { user_id: Number(select.value) } }));
+      await renderAccount();
+      toast(`Now viewing as ${ACCOUNT.name}`);
+      if (/^#\/(login|signup)/.test(location.hash)) location.hash = '#/feed'; else route();
+    } catch (err) { toast(err.message, true); }
   };
+  box.querySelector('#user-switcher')?.remove();
+  box.append(select);
 }
 
 window.addEventListener('hashchange', route);
-initSwitcher().then(route).catch(err => { $app.innerHTML = errorView(err); });
+loadAccount().then(route).catch(err => { $app.innerHTML = errorView(err); });

@@ -22,8 +22,8 @@ Mark items `[x]` when done, and move anything decided against to "Not doing".
 |---|---|---|
 | Git | `main` holds the initial commit (pushed to `origin`). Work happens on feature branches (`feature/hackathon-filter`, pushed to `origin`); no PRs yet. | Feature branches + PRs into `main`; commit/push only when asked. |
 | Schema changes | Ordered migrations in `server/db.js` that keep data; an unknown version is refused, never wiped. | Same. |
-| Testing | 35 API and 3 migration tests, run by hand. | Every API change adds a test; tests run in CI. |
-| Auth | `x-user-id` header + demo user switcher. | Real authentication. |
+| Testing | 47 tests (API, accounts, migrations), run by hand. | Every API change adds a test; tests run in CI. |
+| Auth | Email and password with a session cookie. Demo mode (`DEMO=1`) adds sample accounts and a switcher. Emails are not verified. | Same, plus verified emails and password reset. |
 | Database | Local SQLite file. | SQLite on the host for the pilot; hosted database (likely Postgres) later. |
 | Deployment | Local only. | Hosting, env-based config, CI. |
 
@@ -55,9 +55,11 @@ Trimmed for the lean MVP: only the hackathon filter and basic project search sta
 
 ### Production groundwork
 - [x] **Migration system:** replace the drop-and-rebuild block in `server/db.js` with versioned migrations. Prerequisite for any schema change.
-- [ ] **Real authentication:** replace the `x-user-id` header and demo user switcher. Today a missing header silently means user 1.
+- [x] **Real authentication:** replace the `x-user-id` header and demo user switcher. Today a missing header silently means user 1.
+- [ ] **Email sending:** needed for email verification and a "forgot password" link. Until then the person running the server uses `npm run admin -- new-password <username>`.
+- [ ] **Account deletion:** let people delete their account and what they posted.
 - [ ] **Deployment:** hosting, env-based config, CI running `npm test`. For the pilot, SQLite on a persistent disk is enough (the database path comes from an env var, with backups).
-- [ ] **Reporting and blocking:** report abusive posts, comments, messages or users; block a user (hides their content, stops their messages). Ship alongside real authentication, since real users and DMs need it.
+- [x] **Reporting and blocking:** report abusive posts, comments, messages or users; block a user (hides their content, stops their messages). Ship alongside real authentication, since real users and DMs need it.
 
 ### Housekeeping
 - [x] Commit the pending work (brand assets, lockfile rename, docs) on `feature/hackathon-filter` (then named `feature/search-and-showcase`).

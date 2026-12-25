@@ -5,13 +5,18 @@ const { createDb } = require('./db');
 const { seed } = require('./seed');
 const { createApi } = require('./api');
 
-function createApp(dbFile) {
+// Demo mode fills an empty database with sample people and lets visitors step into
+// their accounts. Leave DEMO unset for real use.
+function createApp(dbFile, { demo = process.env.DEMO === '1' } = {}) {
   const db = createDb(dbFile);
   const empty = db.prepare('SELECT COUNT(*) c FROM users').get().c === 0;
-  if (empty || process.env.RESEED === '1') seed(db);
+  if (demo && (empty || process.env.RESEED === '1')) seed(db);
 
   const app = express();
-  app.use('/api', createApi(db));
+  // Behind a host's proxy, use the visitor's address rather than the proxy's.
+  if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY));
+  app.disable('x-powered-by');
+  app.use('/api', createApi(db, { demo }));
   app.use(express.static(path.join(__dirname, '..', 'public')));
   app.get(/^\/(?!api).*/, (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'index.html')));
   return { app, db };

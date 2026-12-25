@@ -135,7 +135,40 @@ CREATE TABLE notifications (
 // Each entry takes the database from `version - 1` to `version`. Add new ones at
 // the end and never edit one that has shipped: databases that already ran it
 // won't run it again.
-const MIGRATIONS = [];
+const MIGRATIONS = [
+  {
+    // Real accounts, blocking and reporting. Seeded demo users keep a null password.
+    version: 3,
+    sql: `
+      ALTER TABLE users ADD COLUMN email TEXT;
+      ALTER TABLE users ADD COLUMN password_hash TEXT;
+      ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0;
+      CREATE UNIQUE INDEX users_email ON users (email);
+      CREATE TABLE sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        expires_at TEXT NOT NULL
+      );
+      CREATE TABLE blocks (
+        blocker_id INTEGER NOT NULL REFERENCES users(id),
+        blocked_id INTEGER NOT NULL REFERENCES users(id),
+        PRIMARY KEY (blocker_id, blocked_id)
+      );
+      CREATE TABLE reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        reporter_id INTEGER NOT NULL REFERENCES users(id),
+        target_type TEXT NOT NULL CHECK (target_type IN ('post','comment','message','user','project')),
+        target_id INTEGER NOT NULL,
+        author_id INTEGER NOT NULL REFERENCES users(id),
+        snapshot TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','dismissed','actioned')),
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+    `,
+  },
+];
 
 function migrate(db, migrations = MIGRATIONS) {
   let version = db.pragma('user_version', { simple: true });

@@ -5,9 +5,11 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js",
+    "demo": "DEMO=1 node server/index.js",
+    "dev": "DEMO=1 node --watch server/index.js",
     "test": "node --test",
-    "seed": "RESEED=1 node -e \"require('./server/index').createApp()\" && echo Reseeded."
+    "seed": "DEMO=1 RESEED=1 node -e \"require('./server/index').createApp()\" && echo Reseeded.",
+    "admin": "node server/admin.js"
   },
   "keywords": [],
   "author": "",
@@ -15,5 +17,8 @@
   "dependencies": {
     "better-sqlite3": "^12.11.1",
     "express": "^5.2.1"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
