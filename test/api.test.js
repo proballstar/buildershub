@@ -374,7 +374,7 @@ test('project following is separate from user following and fans out updates', a
 test('project URL validation on create', async () => {
   const r = await req('POST', '/api/projects', { user: 1, body: { name: 'BadUrls', github_url: 'github.com/foo' } });
   assert.equal(r.status, 400);
-  assert.match((await r.json()).error, /github_url/);
+  assert.match((await r.json()).error, /GitHub link/);
 });
 
 test('seeded lifecycle scenarios all present', async () => {
@@ -505,11 +505,15 @@ test('members can leave, owners can remove members, and the role reopens', async
 test('text that is too long or not text is refused with a clear message', async () => {
   let r = await req('POST', '/api/posts', { body: { body: 'x'.repeat(5001) } });
   assert.equal(r.status, 400);
-  assert.match((await r.json()).error, /5001 characters.*limit is 5000/);
+  assert.match((await r.json()).error, /5001 characters.*under 5000/);
   assert.equal((await req('POST', '/api/posts', { body: { body: 'x'.repeat(5000), visibility: 'draft' } })).status, 201);
   assert.equal((await req('POST', '/api/posts', { body: { body: 42 } })).status, 400);
-  assert.equal((await req('PATCH', '/api/users/1', { body: { avatar: '<img src=x onerror=alert(1)>' } })).status, 400);
+  assert.equal((await req('PATCH', '/api/users/1', { body: { headline: 'x'.repeat(121) } })).status, 400);
   r = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{oops' });
   assert.equal(r.status, 400);
   assert.ok((await r.json()).error);
+});
+
+test('a project update has to name its project', async () => {
+  assert.equal((await req('POST', '/api/posts', { body: { body: 'We shipped', kind: 'update' } })).status, 400);
 });

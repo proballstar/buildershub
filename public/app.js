@@ -28,7 +28,7 @@ async function api(path, opts = {}) {
     renderAccount();
     location.hash = '#/login';
   }
-  if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error((data && data.error) || 'That did not go through. Try again in a moment.'), { status: res.status });
   return data;
 }
 
@@ -56,6 +56,7 @@ function toast(msg, isError = false) {
 
 function loadingView() { return `<div class="loading"><div class="spinner"></div>Loading…</div>`; }
 function errorView(err) {
+  if (err.status === 404) return `<h1>${esc(err.message)}</h1><p class="gap-top">It may have been deleted, or the link is wrong. <a href="#/projects">See all projects</a></p>`;
   return `<div class="error-box"><b>Something went wrong.</b> ${esc(err.message)}
     <div class="gap-top"><button class="btn btn-sm" onclick="route()">Try again</button></div></div>`;
 }
@@ -63,29 +64,43 @@ function emptyView(title, hint) {
   return `<div class="empty"><b>${esc(title)}</b>${hint ? `<div>${hint}</div>` : ''}</div>`;
 }
 
-// Confirm something, or ask for text. Resolves to the answers, or null if cancelled.
-function ask({ title, text = '', fields = [], ok, danger = false }) {
+// Confirm something, or ask for text, then run it. Stays open if that fails, so nothing typed is lost.
+// Resolves to false if cancelled.
+function ask({ title, text = '', fields = [], ok, danger = false, run = () => {} }) {
   const d = document.createElement('dialog');
   d.setAttribute('aria-labelledby', 'ask-title');
   d.innerHTML = `<form method="dialog"><h2 id="ask-title">${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}
     ${fields.map(f => `<label for="ask-${f.name}">${esc(f.label)}</label>
       ${f.long ? `<textarea id="ask-${f.name}" name="${f.name}" maxlength="${f.max}" ${f.required ? 'required' : ''}>${esc(f.value)}</textarea>`
         : `<input type="text" id="ask-${f.name}" name="${f.name}" maxlength="${f.max}" value="${esc(f.value)}" ${f.required ? 'required' : ''}>`}`).join('')}
-    <div class="row end gap-top"><button type="button" class="btn" data-no>Cancel</button>
+    <div class="form-error" role="alert"></div>
+    <div class="row end"><button type="button" class="btn" data-no>Cancel</button>
       <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}">${esc(ok)}</button></div></form>`;
   document.body.append(d);
   d.showModal();
   return new Promise((resolve) => {
-    let answer = null;
+    let done = false;
     d.querySelector('[data-no]').onclick = () => d.close();
-    d.querySelector('form').onsubmit = (e) => { answer = Object.fromEntries(new FormData(e.target)); };
-    d.onclose = () => { d.remove(); resolve(answer); };
+    d.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const button = d.querySelector('button:not([data-no])');
+      button.disabled = true;
+      try {
+        await run(Object.fromEntries(new FormData(e.target)));
+        done = true;
+        d.close();
+      } catch (err) {
+        d.querySelector('.form-error').textContent = err.message;
+        button.disabled = false;
+      }
+    };
+    d.onclose = () => { d.remove(); resolve(done); };
   });
 }
 
 function chips(csv) { return (csv || '').split(',').filter(Boolean).map(t => `<span class="chip">${esc(t.trim())}</span>`).join(''); }
-const STATUS_LABEL = { recruiting: 'Looking for teammates', active: 'In progress', paused: 'Paused', completed: 'Finished',
-  pending: 'Waiting for an answer', accepted: 'Accepted', rejected: 'Declined' };
+const PROJECT_STATUS = { recruiting: 'Looking for teammates', active: 'In progress', paused: 'Paused', completed: 'Finished' };
+const STATUS_LABEL = { ...PROJECT_STATUS, pending: 'Waiting for an answer', accepted: 'Accepted', rejected: 'Declined' };
 function statusPill(s) { return `<span class="pill ${s}">${STATUS_LABEL[s] || esc(s)}</span>`; }
 const DRAFT_PILL = '<span class="pill paused">Draft, only you can see it</span>';
 const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -114,11 +129,13 @@ function personRow(u, sub) {
     <div class="who">
       <div class="name"><a href="#/users/${u.id}">${esc(u.name)}</a> <span class="muted small">@${esc(u.handle)}</span></div>
       <div class="muted small">${esc(sub ?? u.headline ?? '')}</div>
-    </div>`;
+    </div></div>`;
 }
 
-const reportButton = (type, id) =>
-  `<button class="text-btn" data-report="${type}" data-id="${id}">Report</button>`;
+const reportButton = (type, id, name) =>
+  `<button class="text-btn" data-report="${type}" data-id="${id}" aria-label="Report ${type === 'user' ? '' : `${type} by `}${esc(name)}">Report</button>`;
+const followButton = (u, cls = '') =>
+  `<button class="btn ${cls}" data-follow="${u.id}" aria-pressed="${!!u.is_following}">${u.is_following ? 'Following' : 'Follow'}</button>`;
 
 function commentBlock(p) {
   const items = p.comments.map(c => `<div class="comment" id="comment-${c.id}">
@@ -128,9 +145,9 @@ function commentBlock(p) {
         <div class="small" data-cbody="${c.id}">${esc(c.body)}</div>
         ${c.is_mine ? `<span class="row-actions">
         <button class="text-btn" data-editcomment="${c.id}">Edit</button>
-        <button class="text-btn" data-delcomment="${c.id}">Delete</button></span>`
-      : ME ? `<span class="row-actions">${p.is_mine ? `<button class="text-btn" data-delcomment="${c.id}">Delete</button>` : ''}
-        ${reportButton('comment', c.id)}</span>` : ''}
+        <button class="text-btn" data-delcomment="${c.id}" aria-label="Delete comment by ${esc(c.author.name)}">Delete</button></span>`
+      : ME ? `<span class="row-actions">${p.is_mine ? `<button class="text-btn" data-delcomment="${c.id}" aria-label="Delete comment by ${esc(c.author.name)}">Delete</button>` : ''}
+        ${reportButton('comment', c.id, c.author.name)}</span>` : ''}
       </div>
     </div>`).join('');
   return `<div class="comments">
@@ -147,10 +164,10 @@ function postCard(p) {
       ${p.visibility === 'draft' ? `<button class="btn btn-sm btn-primary" data-publish="${p.id}">Publish</button>` : ''}
       <button class="text-btn" data-editpost="${p.id}">Edit</button>
       <button class="text-btn" data-delpost="${p.id}">Delete</button>
-    </span>` : ME ? `<span class="row-actions">${reportButton('post', p.id)}</span>` : '';
+    </span>` : ME ? `<span class="row-actions">${reportButton('post', p.id, p.author.name)}</span>` : '';
   return `<article class="post" id="post-${p.id}">
     <div class="post-head">
-      ${personRow(p.author, [KIND_LABEL[p.kind], timeAgo(p.created_at)].filter(Boolean).join(' · '))}</div>
+      ${personRow(p.author, [KIND_LABEL[p.kind], timeAgo(p.created_at)].filter(Boolean).join(' · '))}
       ${p.visibility === 'draft' ? DRAFT_PILL : ''}
       ${mineActions}
     </div>
@@ -194,17 +211,18 @@ const pages = {};
 
 pages.feed = async () => {
   const [posts, invites] = await Promise.all([api('/feed'), ME ? api('/invitations') : []]);
-  const inviteBanner = invites.length ? `<div class="card">
-      <h2>${count(invites.length, 'project invitation')}</h2>
-      ${invites.map(inviteRow).join('')}</div>` : '';
   const welcome = ME ? '' : `<div class="welcome">
       <h1>Find teammates for your next hackathon</h1>
       <p>Post your project, list the roles you need, and keep building together after the weekend.</p>
       <div class="row"><a class="btn btn-primary" href="#/signup">Sign up</a> <a class="btn" href="#/projects">See projects</a></div></div>`;
   return `<div class="column">${ME ? '<div class="page-title"><h1>Home</h1><a class="btn btn-primary" href="#/create">Write a post</a></div>' : welcome}
-    ${inviteBanner}${ME ? '' : '<h2 class="section-h">Latest posts</h2>'}
+    ${inviteCard(invites)}${ME ? '' : '<h2 class="section-h">Latest posts</h2>'}
     ${posts.length ? posts.map(postCard).join('') : emptyView('No posts yet', 'Share what you are building, or say who you are looking for.')}</div>`;
 };
+
+function inviteCard(invites) {
+  return invites.length ? `<div class="card"><h2>${count(invites.length, 'project invitation')}</h2>${invites.map(inviteRow).join('')}</div>` : '';
+}
 
 function inviteRow(i) {
   return `<div class="role">
@@ -218,10 +236,10 @@ function inviteRow(i) {
 
 // Reads and writes the filters kept in the address, so they combine and survive Back.
 const hashParams = () => new URLSearchParams(location.hash.split('?')[1] || '');
-function setHashParam(key, value) {
+function hashWith(key, value) {
   const params = hashParams();
   value ? params.set(key, value) : params.delete(key);
-  location.hash = location.hash.split('?')[0] + (params.toString() ? '?' + params : '');
+  return location.hash.split('?')[0] + (params.toString() ? '?' + params : '');
 }
 
 function hackathonSelect(hackathons, selected) {
@@ -236,15 +254,15 @@ pages.people = async (query) => {
   const [q, avail, hackathon] = ['q', 'availability', 'hackathon'].map(k => query.get(k) || '');
   const [users, hackathons] = await Promise.all([api('/users?' + query), api('/hackathons')]);
   const cards = users.filter(u => !u.is_me).map(u => `<article class="card">
-      ${personRow(u)}</div>
+      ${personRow(u)}
       <div>${chips(u.skills)}</div>
       <div class="muted small">${[AVAIL_LABEL[u.availability], esc(u.location)].filter(Boolean).join(' · ')}</div>
       <div class="row foot">
         <a class="btn btn-sm" href="#/messages/${u.id}">Message</a>
-        <button class="btn btn-sm" data-follow="${u.id}" aria-pressed="${!!u.is_following}">${u.is_following ? 'Following' : 'Follow'}</button>
+        ${followButton(u, 'btn-sm')}
       </div>
     </article>`).join('');
-  const availability = { '': 'Any availability', hackathons: 'Open to hackathons', projects: 'Open to projects', both: 'Open to both', unavailable: 'Not available' };
+  const availability = { '': 'Any availability', hackathons: 'Open to hackathons', projects: 'Open to projects', both: 'Open to hackathons and projects', unavailable: 'Not available' };
   return `<div class="page-title"><h1>People</h1></div>
     <div class="searchbar"><input type="search" data-search="people" aria-label="Search people" placeholder="Name, skill or headline" value="${esc(q)}">
       <select data-filter="availability" aria-label="Availability">${options(availability, avail)}</select>${hackathonSelect(hackathons, hackathon)}</div>
@@ -254,12 +272,11 @@ pages.people = async (query) => {
 pages.projects = async (query) => {
   const [q, status, origin, hackathon] = ['q', 'status', 'origin', 'hackathon'].map(k => query.get(k) || '');
   const [projects, hackathons] = await Promise.all([api('/projects?' + query), api('/hackathons')]);
-  const { recruiting, active, paused, completed } = STATUS_LABEL;
   return `<div class="page-title"><h1>Projects</h1><a class="btn btn-primary" href="#/create?tab=project">Add a project</a></div>
     <div class="searchbar"><input type="search" data-search="projects" aria-label="Search projects" placeholder="Name, tag or hackathon" value="${esc(q)}">
-      <select data-filter="status" aria-label="Status">${options({ '': 'Any status', recruiting, active, paused, completed }, status)}</select>
+      <select data-filter="status" aria-label="Status">${options({ '': 'Any status', ...PROJECT_STATUS }, status)}</select>
       ${hackathonSelect(hackathons, hackathon)}
-      <select data-filter="origin" aria-label="Where it started">${options({ '': 'Any origin', ...ORIGIN_LABEL }, origin)}</select></div>
+      <select data-filter="origin" aria-label="Where it started">${options({ '': 'Any starting point', ...ORIGIN_LABEL }, origin)}</select></div>
     ${projects.length ? `<div class="grid">${projects.map(projectCard).join('')}</div>`
       : emptyView('No projects match', 'Try a different search, or clear a filter.')}`;
 };
@@ -269,7 +286,7 @@ pages.project = async (id) => {
   const memberList = p.members.map(m => `<div class="person-row member">
       ${face(m.user, 'sm')}
       <div class="who"><a class="name" href="#/users/${m.user.id}">${esc(m.user.name)}</a> <span class="muted small">${esc(m.role)}</span></div>
-      ${m.user.id === p.owner_id ? '' : m.user.id === ME ? `<button class="btn btn-sm" data-delmember="${ME}">Leave</button>`
+      ${m.user.id === p.owner_id ? '' : m.user.id === ME ? `<button class="btn btn-sm" data-delmember="${ME}">Leave project</button>`
         : p.is_owner ? `<button class="btn btn-sm" data-delmember="${m.user.id}" aria-label="Remove ${esc(m.user.name)}">Remove</button>` : ''}</div>`).join('');
 
   const roleBlock = (r) => {
@@ -277,7 +294,7 @@ pages.project = async (id) => {
     let actions = '';
     if (p.is_owner) {
       actions = apps.length ? apps.map(a => `<div class="application">
-          ${personRow(a.applicant, timeAgo(a.created_at))}</div>
+          ${personRow(a.applicant, timeAgo(a.created_at))}
           <p>${esc(a.pitch)}</p>
           ${a.status === 'pending'
             ? `<button class="btn btn-sm btn-primary" data-decide="${a.id}" data-status="accepted">Accept</button>
@@ -291,9 +308,9 @@ pages.project = async (id) => {
       actions = `<div class="application"><a href="#/login">Log in to apply</a></div>`;
     } else if (!r.filled && !p.is_member) {
       actions = `<div class="application">
-        <label for="pitch-${r.id}">Why you? <span class="muted">Optional</span></label>
+        <label for="pitch-${r.id}">Introduce yourself <span class="muted">Optional</span></label>
         <textarea id="pitch-${r.id}" class="short" placeholder="What you have built, and what you would work on first"></textarea>
-        <button class="btn btn-primary gap-top" data-apply="${r.id}">Apply</button></div>`;
+        <button class="btn btn-primary gap-top" data-apply="${r.id}">Send application</button></div>`;
     }
     const ownerRoleActions = p.is_owner ? `<span class="row-actions">
         <button class="text-btn" data-editrole="${r.id}">Edit role</button>
@@ -316,24 +333,23 @@ pages.project = async (id) => {
       <h2>Manage project</h2>
       <div class="field-row">
         <div><label for="set-status">Status</label>
-          <select id="set-status" data-set="status">${['recruiting', 'active', 'paused', 'completed'].map(s =>
-            `<option value="${s}" ${p.status === s ? 'selected' : ''}>${STATUS_LABEL[s]}</option>`).join('')}</select></div>
+          <select id="set-status" data-set="status">${options(PROJECT_STATUS, p.status)}</select></div>
         <div><label for="set-vis">Who can see it</label>
           <select id="set-vis" data-set="visibility">${options({ public: 'Everyone', draft: 'Only you (draft)' }, p.visibility)}</select></div>
       </div>
-      <h3 class="gap-top">Add an open role</h3>
+      <form data-form><h3 class="gap-top">Add an open role</h3>
       <div class="field-row">
-        <div><label for="role-title">Role</label><input type="text" id="role-title" placeholder="Backend engineer"></div>
+        <div><label for="role-title">Role</label><input type="text" id="role-title" placeholder="Backend engineer" required></div>
         <div><label for="role-desc">What they would do</label><input type="text" id="role-desc" placeholder="Own the API and the database"></div>
       </div>
-      <button class="btn gap-top" id="add-role">Add role</button>
-      <h3 class="gap-top">Invite someone</h3>
+      <button class="btn gap-top" id="add-role">Add role</button></form>
+      <form data-form><h3 class="gap-top">Invite someone</h3>
       <div class="field-row">
         <div><label for="invite-user">Person</label><select id="invite-user">${(await api('/users')).filter(u => !u.is_me && !p.members.some(m => m.user.id === u.id))
           .map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></div>
         <div><label for="invite-role">Role</label><input type="text" id="invite-role" placeholder="Designer"></div>
       </div>
-      <button class="btn gap-top" id="send-invite">Send invite</button>
+      <button class="btn gap-top" id="send-invite">Send invitation</button></form>
       ${invitesBlock}
       <div class="row danger-zone">
         <button class="btn btn-danger" data-delproject="${p.id}">Delete project</button>
@@ -341,10 +357,10 @@ pages.project = async (id) => {
     </section>` : '';
 
   const updateForm = p.is_member ? `
-    <div class="update-form">
-      <textarea id="update-body" class="short" aria-label="New update" placeholder="What changed since the last update?"></textarea>
+    <form class="update-form" data-form>
+      <textarea id="update-body" required class="short" aria-label="New update" placeholder="What changed since the last update?"></textarea>
       <button class="btn btn-primary gap-top" id="post-update">Post update</button>
-    </div>` : '';
+    </form>` : '';
 
   const links = [['GitHub', p.github_url], ['Devpost', p.devpost_url], ['Discord', p.discord_url]].filter(([, url]) => url);
   return `<header class="project-head">
@@ -356,7 +372,7 @@ pages.project = async (id) => {
         ${p.is_owner ? `<a class="btn" href="#/projects/${p.id}/edit">Edit details</a>` : ''}
         ${p.is_member ? '' : `<button class="btn" data-pfollow="${p.id}" aria-pressed="${!!p.is_following}">${p.is_following ? 'Following' : 'Follow'}</button>`}
         ${links.map(([label, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`).join('')}
-        ${ME && !p.is_owner ? reportButton('project', p.id) : ''}
+        ${ME && !p.is_owner ? reportButton('project', p.id, p.name) : ''}
       </div>
     </header>
     <div class="project-layout">
@@ -375,14 +391,13 @@ pages.project = async (id) => {
 pages.projectEdit = async (id) => {
   const p = await api('/projects/' + id);
   if (!p.is_owner) return emptyView('Only the owner can edit this project');
-  return `<div class="page-title"><h1>Edit ${esc(p.name)}</h1></div>
-    <div class="card" data-editing-project="${p.id}">
-      <label for="pr-name">Project name *</label><input type="text" id="pr-name" value="${esc(p.name)}">
+  return `<div class="column"><div class="page-title"><h1>Edit ${esc(p.name)}</h1></div>
+    <form data-form data-editing-project="${p.id}">
+      <label for="pr-name">Project name *</label><input type="text" id="pr-name" required value="${esc(p.name)}">
       <label for="pr-tagline">Tagline</label><input type="text" id="pr-tagline" value="${esc(p.tagline)}">
       <label for="pr-desc">Description</label><textarea id="pr-desc">${esc(p.description)}</textarea>
       <div class="field-row">
-        <div><label for="pr-origin">Where it started</label><select id="pr-origin">${Object.entries(ORIGIN_LABEL).map(([v, l]) =>
-          `<option value="${v}" ${p.origin === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div><label for="pr-origin">Where it started</label><select id="pr-origin">${options(ORIGIN_LABEL, p.origin)}</select></div>
         <div><label for="pr-tags">Tags (comma separated)</label><input type="text" id="pr-tags" value="${esc(p.tags)}"></div>
       </div>
       <div class="field-row">
@@ -396,7 +411,7 @@ pages.projectEdit = async (id) => {
       <div class="form-error" role="alert" id="pr-error"></div>
       <button class="btn btn-primary" id="pr-save">Save changes</button>
       <a class="btn" href="#/projects/${p.id}">Cancel</a>
-    </div>`;
+    </form></div>`;
 };
 
 pages.user = async (id) => {
@@ -414,8 +429,8 @@ pages.user = async (id) => {
       ${u.is_me ? `<a class="btn" href="#/edit-profile">Edit profile</a>` : `
       <div class="row">
         <a class="btn btn-primary" href="#/messages/${u.id}">Message</a>
-        <button class="btn" data-follow="${u.id}" aria-pressed="${!!u.is_following}">${u.is_following ? 'Following' : 'Follow'}</button>
-        ${ME ? `${reportButton('user', u.id)}<button class="text-btn" data-block="${u.id}">Block</button>` : ''}
+        ${followButton(u)}
+        ${ME ? `${reportButton('user', u.id, u.name)}<button class="text-btn" data-block="${u.id}">Block</button>` : ''}
       </div>`}
     </div>
     <h2 class="section-h">Projects</h2>
@@ -426,9 +441,9 @@ pages.user = async (id) => {
 
 pages.editProfile = async () => {
   const [u, blocked] = await Promise.all([api('/users/' + ME), api('/blocks')]);
-  return `<div class="page-title"><h1>Edit profile</h1></div>
-    <div class="card">
-      <label for="ep-name">Name *</label><input type="text" id="ep-name" value="${esc(u.name)}">
+  return `<div class="column"><div class="page-title"><h1>Edit profile</h1></div>
+    <form data-form>
+      <label for="ep-name">Name *</label><input type="text" id="ep-name" required value="${esc(u.name)}">
       <label for="ep-headline">Headline</label><input type="text" id="ep-headline" value="${esc(u.headline)}">
       <label for="ep-bio">Bio</label><textarea id="ep-bio">${esc(u.bio)}</textarea>
       <div class="field-row">
@@ -438,17 +453,16 @@ pages.editProfile = async () => {
       <div class="field-row">
         <div><label for="ep-github">GitHub URL</label><input type="url" id="ep-github" value="${esc(u.github_url)}"></div>
         <div><label for="ep-avail">Availability</label><select id="ep-avail">
-          ${['both', 'hackathons', 'projects', 'unavailable'].map(v =>
-            `<option value="${v}" ${u.availability === v ? 'selected' : ''}>${AVAIL_LABEL[v]}</option>`).join('')}
+          ${options(AVAIL_LABEL, u.availability)}
         </select></div>
       </div>
       <div class="form-error" role="alert" id="ep-error"></div>
       <button class="btn btn-primary" id="ep-save">Save profile</button>
       <a class="btn" href="#/users/${ME}">Cancel</a>
-    </div>
+    </form>
     ${blocked.length ? `<h2 class="section-h">People you blocked</h2><div class="card">${blocked.map(b => `<div class="person-row">
       <div class="who"><b>${esc(b.name)}</b> <span class="muted small">@${esc(b.handle)}</span></div>
-      <button class="btn btn-sm" data-unblock="${b.id}" aria-label="Unblock ${esc(b.name)}">Unblock</button></div>`).join('')}</div>` : ''}`;
+      <button class="btn btn-sm" data-unblock="${b.id}" aria-label="Unblock ${esc(b.name)}">Unblock</button></div>`).join('')}</div>` : ''}</div>`;
 };
 
 pages.login = async () => `<form class="card auth" data-auth="login">
@@ -491,18 +505,18 @@ pages.reports = async () => {
 pages.create = async (tab = 'post') => {
   const myProfile = await api('/users/' + ME);
   const memberProjects = myProfile.projects;
-  return `<div class="page-title"><h1>${tab === 'post' ? 'Write a post' : 'Add a project'}</h1></div>
+  return `<div class="column"><div class="page-title"><h1>${tab === 'post' ? 'Write a post' : 'Add a project'}</h1></div>
     <div class="seg">
-      <button class="${tab === 'post' ? 'active' : ''}" data-ctab="post">Post</button>
-      <button class="${tab === 'project' ? 'active' : ''}" data-ctab="project">Project</button>
+      <button class="${tab === 'post' ? 'active' : ''}" aria-pressed="${tab === 'post'}" data-ctab="post">Post</button>
+      <button class="${tab === 'project' ? 'active' : ''}" aria-pressed="${tab === 'project'}" data-ctab="project">Project</button>
     </div>
     ${tab === 'post' ? `
-    <div class="card">
+    <form data-form>
       <label for="p-kind">Type of post</label>
       <select id="p-kind">
         <option value="post">General post</option>
         <option value="teammates">Looking for teammates</option>
-        <option value="update">Project update</option>
+        ${memberProjects.length ? '<option value="update">Project update</option>' : ''}
         <option value="launch">Launch</option>
       </select>
       <div id="p-project-wrap" class="hidden">
@@ -510,7 +524,7 @@ pages.create = async (tab = 'post') => {
         <select id="p-project">${memberProjects.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
       </div>
       <label for="p-body">Your post</label>
-      <textarea id="p-body" placeholder="Looking for a designer and an ML person for HackGT"></textarea>
+      <textarea id="p-body" required placeholder="Looking for a designer and an ML person for HackGT"></textarea>
       <div class="field-row">
         <div><label for="p-link">Link (optional)</label><input type="url" id="p-link" placeholder="https://…"></div>
         <div><label for="p-link-label">Text for the link</label><input type="text" id="p-link-label" placeholder="HackGT, Oct 17–19"></div>
@@ -520,16 +534,15 @@ pages.create = async (tab = 'post') => {
         <option value="draft">Only you (draft)</option></select>
       <div class="form-error" role="alert" id="p-error"></div>
       <button class="btn btn-primary" id="p-submit">Publish post</button>
-    </div>` : `
-    <div class="card">
-      <label for="pr-name">Project name *</label><input type="text" id="pr-name" placeholder="MergeMate">
+    </form>` : `
+    <form data-form>
+      <label for="pr-name">Project name *</label><input type="text" id="pr-name" required placeholder="MergeMate">
       <label for="pr-tagline">Tagline</label><input type="text" id="pr-tagline" placeholder="Resolves merge conflicts with you">
       <label for="pr-desc">Description</label><textarea id="pr-desc" placeholder="What it does, how it started, what comes next"></textarea>
       <div class="field-row">
         <div><label for="pr-status">Status</label><select id="pr-status">
-          ${['active', 'recruiting', 'paused', 'completed'].map(v => `<option value="${v}">${STATUS_LABEL[v]}</option>`).join('')}</select></div>
-        <div><label for="pr-origin">Where it started</label><select id="pr-origin">${Object.entries(ORIGIN_LABEL).map(([v, l]) =>
-          `<option value="${v}">${l}</option>`).join('')}</select></div>
+          ${options(PROJECT_STATUS, 'active')}</select></div>
+        <div><label for="pr-origin">Where it started</label><select id="pr-origin">${options(ORIGIN_LABEL)}</select></div>
       </div>
       <div class="field-row">
         <div><label for="pr-tags">Tags (comma separated)</label><input type="text" id="pr-tags" placeholder="ai,devtools"></div>
@@ -546,22 +559,23 @@ pages.create = async (tab = 'post') => {
       </div>
       <div class="form-error" role="alert" id="pr-error"></div>
       <button class="btn btn-primary" id="pr-submit">Create project</button>
-    </div>`}`;
+    </form>`}</div>`;
 };
 
 pages.messages = async (otherId) => {
   const threads = await api('/messages');
+  const picked = !!otherId;
   if (!otherId && threads.length) otherId = threads[0].user.id;
   let chat = emptyView('No messages yet', 'Find someone on the <a href="#/people">People</a> page and say hello.');
   if (otherId) {
     const t = await api('/messages/' + otherId);
-    chat = `<div class="card chat">
+    chat = `<div class="card chat-card"><a class="back" href="#/messages">All messages</a>
       <div class="person-row chat-head">
         ${face(t.user)}
         <div class="who"><div class="name"><a href="#/users/${t.user.id}">${esc(t.user.name)}</a></div><div class="muted small">${esc(t.user.headline)}</div></div>
       </div>
-      <div class="chat-log" id="chat-log">
-        ${t.messages.length ? t.messages.map(m => `<div class="bubble ${m.sender_id === ME ? 'mine' : 'theirs'}">${esc(m.body)}<time>${timeAgo(m.created_at)}</time>${m.sender_id === ME ? '' : reportButton('message', m.id)}</div>`).join('')
+      <div class="chat-log" id="chat-log" role="log" aria-label="Messages with ${esc(t.user.name)}" tabindex="0">
+        ${t.messages.length ? t.messages.map(m => `<div class="bubble ${m.sender_id === ME ? 'mine' : 'theirs'}"><span class="sr">${m.sender_id === ME ? 'You' : esc(t.user.name)}: </span>${esc(m.body)}<time>${timeAgo(m.created_at)}</time>${m.sender_id === ME ? '' : reportButton('message', m.id, t.user.name)}</div>`).join('')
           : `<div class="empty">This is the start of your conversation with ${esc(t.user.name)}.</div>`}
       </div>
       <form class="chat-input" id="chat-form" data-other="${t.user.id}">
@@ -571,8 +585,8 @@ pages.messages = async (otherId) => {
     </div>`;
   }
   return `<div class="page-title"><h1>Messages</h1></div>
-    <div class="${threads.length ? 'msg-layout' : 'column'}">
-      ${threads.length ? `<nav class="threads" aria-label="Conversations">${threads.map(t => `<a class="thread-item ${t.user.id == otherId ? 'active' : ''}" href="#/messages/${t.user.id}">
+    <div class="${threads.length ? `msg-layout ${picked ? 'picked' : ''}` : 'column'}">
+      ${threads.length ? `<nav aria-label="Conversations">${threads.map(t => `<a class="thread-item ${t.user.id == otherId ? 'active' : ''}" ${t.user.id == otherId ? 'aria-current="page"' : ''} href="#/messages/${t.user.id}">
           ${face(t.user, 'sm')}
           <span class="who"><b>${esc(t.user.name)}</b>${t.unread && t.user.id != otherId ? ` <span class="badge">${t.unread}</span>` : ''}
             <span class="preview">${esc(t.last.body)}</span></span></a>`).join('')}</nav>` : ''}
@@ -583,16 +597,30 @@ pages.messages = async (otherId) => {
 pages.notifications = async () => {
   const [notifs, invites] = await Promise.all([api('/notifications'), api('/invitations')]);
   api('/notifications/read', { method: 'POST' }).then(refreshBadges);
-  const inviteCards = invites.length ? `<div class="card">
-      <h2>${count(invites.length, 'project invitation')}</h2>${invites.map(inviteRow).join('')}</div>` : '';
-  return `<div class="page-title"><h1>Alerts</h1></div>
-    ${inviteCards}
-    ${notifs.length ? `<div class="notif-list">${notifs.map(n => `
+  return `<div class="page-title"><h1>Notifications</h1></div>
+    ${inviteCard(invites)}
+    ${notifs.length ? `<div>${notifs.map(n => `
       <a class="notif ${n.read ? '' : 'unread'}" href="${esc(n.href || '#/feed')}">
         ${face(n.actor || { name: 'BuildersHub' }, 'sm')}
         <div>${esc(n.text)}<div class="muted small">${timeAgo(n.created_at)}</div></div>
-      </a>`).join('')}</div>` : (invites.length ? '' : emptyView('No alerts yet', 'Applications, invitations and new followers show up here.'))}`;
+      </a>`).join('')}</div>` : (invites.length ? '' : emptyView('No notifications yet', 'Applications, invitations and new followers show up here.'))}`;
 };
+
+// A refresh rebuilds the page. Remember what was typed and which control had focus.
+const keyOf = (el) => {
+  if (el.id) return '#' + CSS.escape(el.id);
+  const owner = el.closest('[data-commentpost]');
+  const own = [...el.attributes].filter((a) => a.name.startsWith('data-') && a.name !== 'data-busy').map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+  return own || (owner ? `[data-commentpost="${owner.dataset.commentpost}"] ${el.localName}` : null);
+};
+function keepTyping() {
+  const typed = [...$app.querySelectorAll('textarea, input')].filter((el) => el.value !== el.defaultValue && keyOf(el)).map((el) => [keyOf(el), el.value]);
+  const focused = $app.contains(document.activeElement) && keyOf(document.activeElement);
+  return () => {
+    for (const [key, value] of typed) { const el = $app.querySelector(key); if (el) el.value = value; }
+    if (focused) $app.querySelector(focused)?.focus({ preventScroll: true });
+  };
+}
 
 // ---------- router ----------
 let shown = null;
@@ -609,7 +637,8 @@ async function route() {
     a.classList.toggle('active', active);
     active ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   });
-  if (hash !== shown) $app.innerHTML = loadingView();
+  const fresh = hash !== shown;
+  if (fresh) $app.innerHTML = loadingView();
   let html;
   try {
     switch (page || 'feed') {
@@ -634,16 +663,20 @@ async function route() {
     html = errorView(err);
   }
   if (mine !== turn) return;
+  const restore = fresh ? null : keepTyping();
   $app.innerHTML = html;
-  if (hash !== shown) window.scrollTo(0, 0);
-  shown = hash;
   const heading = $app.querySelector('h1');
+  if (restore) restore();
+  else if (shown !== null) { // not on the first page: the browser handles that one
+    window.scrollTo(0, 0);
+    if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+  }
+  shown = hash;
   document.title = (heading ? heading.firstChild.textContent.trim() + ' · ' : '') + 'BuildersHub';
   const log = document.getElementById('chat-log');
   if (log) log.scrollTop = log.scrollHeight;
   refreshBadges();
 }
-window.route = route;
 
 const curProjectId = () => location.hash.slice(1).split('?')[0].split('/').filter(Boolean)[1];
 
@@ -654,30 +687,30 @@ document.addEventListener('click', async (e) => {
     '[data-ctab],[data-publish],[data-editpost],[data-delpost],' +
     '[data-editcomment],[data-delcomment],[data-editrole],[data-delrole],[data-delproject],[data-delmember],' +
     '#add-role,#send-invite,#post-update,#p-submit,#pr-submit,#pr-save,#ep-save');
-  if (!t) return;
+  if (!t || t.dataset.busy || (t.form && t.form.matches('[data-form]') && !t.form.reportValidity())) return;
+  t.dataset.busy = '1';
   try {
     if (t.id === 'log-out') {
       await api('/auth/logout', { method: 'POST' });
       setAccount({ user: null, demo: DEMO }); renderAccount();
       location.hash = '#/feed'; route();
     } else if (t.dataset.report) {
-      const answer = await ask({ title: `Report this ${t.dataset.report === 'user' ? 'person' : t.dataset.report}`, ok: 'Send report',
-        fields: [{ name: 'reason', label: 'What is wrong? Only the admins see your answer.', long: true, required: true, max: 1000 }] });
-      if (!answer) return;
-      await api('/reports', { method: 'POST', body: { target_type: t.dataset.report, target_id: Number(t.dataset.id), reason: answer.reason } });
+      if (!await ask({ title: `Report this ${t.dataset.report === 'user' ? 'person' : t.dataset.report}`, ok: 'Send report',
+        fields: [{ name: 'reason', label: 'What is wrong? Only the admins see your answer.', long: true, required: true, max: 1000 }],
+        run: ({ reason }) => api('/reports', { method: 'POST', body: { target_type: t.dataset.report, target_id: Number(t.dataset.id), reason } }) })) return;
       toast('Thanks. An admin will look at it.');
     } else if (t.dataset.block) {
-      if (!await ask({ title: 'Block this person?', text: 'You will not see each other or be able to message. You can undo this from Edit profile.', ok: 'Block', danger: true })) return;
-      await api(`/users/${t.dataset.block}/block`, { method: 'POST' });
+      if (!await ask({ title: 'Block this person?', text: 'You will not see each other or be able to message. You can undo this from Edit profile.', ok: 'Block', danger: true, run: () => api(`/users/${t.dataset.block}/block`, { method: 'POST' }) })) return;
       toast('Blocked'); location.hash = '#/people';
     } else if (t.dataset.unblock) {
       await api(`/users/${t.dataset.unblock}/block`, { method: 'DELETE' });
       toast('Unblocked'); route();
     } else if (t.dataset.decidereport) {
       const { action } = t.dataset;
-      if (action === 'suspend' && !await ask({ title: 'Suspend this account?', text: 'They will be logged out and their posts hidden.', ok: 'Suspend', danger: true })) return;
-      await api(`/admin/reports/${t.dataset.decidereport}`, { method: 'POST', body: { action } });
-      toast('Done'); route();
+      const run = () => api(`/admin/reports/${t.dataset.decidereport}`, { method: 'POST', body: { action } });
+      if (action !== 'suspend') await run();
+      else if (!await ask({ title: 'Suspend this account?', text: 'They will be logged out and their posts hidden.', ok: 'Suspend account', danger: true, run })) return;
+      toast({ dismiss: 'Report dismissed', remove: 'Deleted', suspend: 'Account suspended' }[action]); route();
     } else if (t.dataset.follow) {
       const r = await api(`/users/${t.dataset.follow}/follow`, { method: 'POST' });
       toast(r.following ? 'Following' : 'Unfollowed'); route();
@@ -685,7 +718,7 @@ document.addEventListener('click', async (e) => {
       const r = await api(`/projects/${t.dataset.pfollow}/follow`, { method: 'POST' });
       toast(r.following ? 'Following. You will get its updates.' : 'Unfollowed project'); route();
     } else if (t.dataset.apply) {
-      const pitch = (document.getElementById('pitch-' + t.dataset.apply) || {}).value || '';
+      const pitch = document.getElementById('pitch-' + t.dataset.apply).value;
       await api(`/roles/${t.dataset.apply}/apply`, { method: 'POST', body: { pitch } });
       toast('Application sent'); route();
     } else if (t.dataset.withdraw) {
@@ -710,8 +743,7 @@ document.addEventListener('click', async (e) => {
         toast('Post updated'); route();
       });
     } else if (t.dataset.delpost) {
-      if (!await ask({ title: 'Delete this post?', text: 'Its comments go with it.', ok: 'Delete post', danger: true })) return;
-      await api(`/posts/${t.dataset.delpost}`, { method: 'DELETE' });
+      if (!await ask({ title: 'Delete this post?', text: 'This also deletes its comments.', ok: 'Delete post', danger: true, run: () => api(`/posts/${t.dataset.delpost}`, { method: 'DELETE' }) })) return;
       toast('Post deleted'); route();
     } else if (t.dataset.editcomment) {
       const id = t.dataset.editcomment;
@@ -721,46 +753,41 @@ document.addEventListener('click', async (e) => {
         toast('Comment updated'); route();
       });
     } else if (t.dataset.delcomment) {
-      if (!await ask({ title: 'Delete this comment?', ok: 'Delete comment', danger: true })) return;
-      await api(`/comments/${t.dataset.delcomment}`, { method: 'DELETE' });
+      if (!await ask({ title: 'Delete this comment?', ok: 'Delete comment', danger: true, run: () => api(`/comments/${t.dataset.delcomment}`, { method: 'DELETE' }) })) return;
       toast('Comment deleted'); route();
     } else if (t.dataset.editrole) {
       const id = t.dataset.editrole;
       const titleEl = document.querySelector(`[data-rtitle="${id}"]`);
-      const answer = await ask({ title: 'Edit role', ok: 'Save', fields: [
+      if (!await ask({ title: 'Edit role', ok: 'Save', fields: [
         { name: 'title', label: 'Role', value: titleEl.textContent, required: true, max: 80 },
-        { name: 'description', label: 'What they would do', value: document.querySelector(`[data-rdesc="${id}"]`).textContent, long: true, max: 500 }] });
-      if (!answer) return;
-      await api(`/roles/${id}`, { method: 'PATCH', body: answer });
+        { name: 'description', label: 'What they would do', value: document.querySelector(`[data-rdesc="${id}"]`).textContent, long: true, max: 500 }],
+      run: (answer) => api(`/roles/${id}`, { method: 'PATCH', body: answer }) })) return;
       toast('Role updated'); route();
     } else if (t.dataset.delrole) {
-      if (!await ask({ title: 'Delete this role?', text: 'Its applications go with it.', ok: 'Delete role', danger: true })) return;
-      await api(`/roles/${t.dataset.delrole}`, { method: 'DELETE' });
+      if (!await ask({ title: 'Delete this role?', text: 'This also deletes its applications.', ok: 'Delete role', danger: true, run: () => api(`/roles/${t.dataset.delrole}`, { method: 'DELETE' }) })) return;
       toast('Role deleted'); route();
     } else if (t.dataset.delproject) {
-      if (!await ask({ title: 'Delete this project?', text: 'Its roles, applications and updates go with it. You cannot undo this.', ok: 'Delete project', danger: true })) return;
-      await api(`/projects/${t.dataset.delproject}`, { method: 'DELETE' });
+      if (!await ask({ title: 'Delete this project?', text: 'This also deletes its roles, applications and updates. You cannot undo this.', ok: 'Delete project', danger: true, run: () => api(`/projects/${t.dataset.delproject}`, { method: 'DELETE' }) })) return;
       toast('Project deleted'); location.hash = '#/projects';
     } else if (t.dataset.delmember) {
       const leaving = Number(t.dataset.delmember) === ME;
-      if (!await ask({ title: leaving ? 'Leave this project?' : 'Remove this person?', text: leaving ? 'Your role opens up again.' : 'Their role opens up again.', ok: leaving ? 'Leave' : 'Remove', danger: true })) return;
-      await api(`/projects/${curProjectId()}/members/${t.dataset.delmember}`, { method: 'DELETE' });
+      if (!await ask({ title: leaving ? 'Leave this project?' : 'Remove this person?', text: leaving ? 'Your role opens up again.' : 'Their role opens up again.', ok: leaving ? 'Leave project' : 'Remove member', danger: true, run: () => api(`/projects/${curProjectId()}/members/${t.dataset.delmember}`, { method: 'DELETE' }) })) return;
       toast(leaving ? 'You left the project' : 'Removed from the project'); route();
     } else if (t.id === 'add-role') {
       await api(`/projects/${curProjectId()}/roles`, {
         method: 'POST',
         body: { title: document.getElementById('role-title').value, description: document.getElementById('role-desc').value },
       });
-      toast('Role added'); route();
+      t.form.reset(); toast('Role added'); route();
     } else if (t.id === 'send-invite') {
       await api(`/projects/${curProjectId()}/invite`, {
         method: 'POST',
         body: { user_id: Number(document.getElementById('invite-user').value), role_title: document.getElementById('invite-role').value || 'Member' },
       });
-      toast('Invitation sent'); route();
+      t.form.reset(); toast('Invitation sent'); route();
     } else if (t.id === 'post-update') {
       await api('/posts', { method: 'POST', body: { body: document.getElementById('update-body').value, kind: 'update', project_id: Number(curProjectId()) } });
-      toast('Update posted'); route();
+      t.form.reset(); toast('Update posted'); route();
     } else if (t.id === 'p-submit') {
       const kind = document.getElementById('p-kind').value;
       const body = {
@@ -768,7 +795,7 @@ document.addEventListener('click', async (e) => {
         visibility: document.getElementById('p-vis').value,
         link_url: document.getElementById('p-link').value,
         link_label: document.getElementById('p-link-label').value,
-        project_id: ['update', 'launch'].includes(kind) && document.getElementById('p-project')
+        project_id: ['update', 'launch'].includes(kind)
           ? Number(document.getElementById('p-project').value) || null : null,
       };
       try {
@@ -818,22 +845,29 @@ document.addEventListener('click', async (e) => {
       } catch (err) { document.getElementById('ep-error').textContent = err.message; }
       return;
     }
-  } catch (err) { toast(err.message, true); }
+  } catch (err) { toast(err.message, true); } finally { delete t.dataset.busy; }
 });
 
 document.addEventListener('change', async (e) => {
   if (e.target.dataset.set) {
+    const { value } = e.target;
+    const save = () => api(`/projects/${curProjectId()}`, { method: 'PATCH', body: { [e.target.dataset.set]: value } });
     try {
-      await api(`/projects/${curProjectId()}`, { method: 'PATCH', body: { [e.target.dataset.set]: e.target.value } });
+      if (e.target.dataset.set === 'status') await save();
+      else if (!await ask({
+        title: value === 'draft' ? 'Hide this project?' : 'Show this project to everyone?',
+        text: value === 'draft' ? 'Only you will see it. Teammates and followers lose access until you change it back.' : 'Anyone can find it and apply to its roles.',
+        ok: value === 'draft' ? 'Hide project' : 'Show project', run: save })) return route();
       toast('Saved');
     } catch (err) { toast(err.message, true); }
     route();
   }
-  if (e.target.dataset.filter) setHashParam(e.target.dataset.filter, e.target.value);
+  if (e.target.dataset.filter) location.hash = hashWith(e.target.dataset.filter, e.target.value);
   if (e.target.id === 'p-kind') {
     const wrap = document.getElementById('p-project-wrap');
-    if (wrap) wrap.classList.toggle('hidden', !['update', 'launch'].includes(e.target.value));
+    wrap.classList.toggle('hidden', !['update', 'launch'].includes(e.target.value) || !document.getElementById('p-project').options.length);
   }
+  if (e.target.id === 'p-vis') document.getElementById('p-submit').textContent = e.target.value === 'draft' ? 'Save draft' : 'Publish post';
 });
 
 document.addEventListener('input', (e) => {
@@ -842,12 +876,11 @@ document.addEventListener('input', (e) => {
     clearTimeout(e.target._t);
     e.target._t = setTimeout(async () => {
       const q = e.target.value.trim();
-      const params = hashParams();
-      q ? params.set('q', q) : params.delete('q');
-      history.replaceState(null, '', `#/${page}` + (params.toString() ? '?' + params : ''));
+      history.replaceState(null, '', hashWith('q', q));
+      shown = location.hash;
       // re-render only the results, keep the input focused
       let html;
-      try { html = await pages[page](params); } catch (err) { return toast(err.message, true); }
+      try { html = await pages[page](hashParams()); } catch (err) { return toast(err.message, true); }
       // A slower, older search must not replace a newer one or another page.
       if (!e.target.isConnected || e.target.value.trim() !== q) return;
       const tmp = document.createElement('div'); tmp.innerHTML = html;
@@ -859,6 +892,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('submit', async (e) => {
+  if (e.target.matches('[data-form]')) return e.preventDefault(); // its button does the work
   if (e.target.dataset.auth) {
     e.preventDefault();
     const form = e.target;
@@ -869,7 +903,7 @@ document.addEventListener('submit', async (e) => {
       renderAccount();
       const next = sessionStorage.getItem('bh_next') || '#/feed';
       sessionStorage.removeItem('bh_next');
-      if (form.dataset.auth === 'signup') toast('Welcome! Add your skills so teammates can find you.');
+      if (form.dataset.auth === 'signup') toast('Welcome. Add your skills so teammates can find you.');
       location.hash = form.dataset.auth === 'signup' ? '#/edit-profile' : next;
     } catch (err) {
       form.querySelector('.form-error').textContent = err.message;
@@ -881,7 +915,7 @@ document.addEventListener('submit', async (e) => {
     if (!input.value.trim()) return;
     try {
       await api('/messages/' + e.target.dataset.other, { method: 'POST', body: { body: input.value } });
-      route();
+      input.value = ''; route();
     } catch (err) { toast(err.message, true); }
   } else if (e.target.dataset.commentpost) {
     e.preventDefault();
@@ -889,7 +923,7 @@ document.addEventListener('submit', async (e) => {
     if (!input.value.trim()) return;
     try {
       await api(`/posts/${e.target.dataset.commentpost}/comments`, { method: 'POST', body: { body: input.value } });
-      route();
+      input.value = ''; route();
     } catch (err) { toast(err.message, true); }
   }
 });
