@@ -1,4 +1,6 @@
 const express = require('express');
+const { createAuth } = require('./auth');
+const { createModeration } = require('./moderation');
 
 const AVAILABILITY = ['hackathons', 'projects', 'both', 'unavailable'];
 const STATUSES = ['active', 'recruiting', 'paused', 'completed'];
@@ -13,11 +15,14 @@ const MAX_LENGTH = {
   title: 100, role_title: 80, pitch: 2000, message: 1000,
   body: 5000, link_label: 120,
   github_url: 500, devpost_url: 500, discord_url: 500, link_url: 500,
+  email: 200, handle: 20, reason: 1000,
 };
 
-// Builds the API router. The "current user" is supplied by the client via the
-// x-user-id header (demo auth — no real accounts).
-function createApi(db) {
+// Readable without an account, so a project page can be shared. Everything else needs a login.
+const PUBLIC_PAGES = /^\/(feed|hackathons|projects(\/\d+)?|users(\/\d+)?)$/;
+
+// Builds the API router.
+function createApi(db, { demo = false } = {}) {
   const api = express.Router();
   api.use(express.json());
   api.use((req, res, next) => {
@@ -31,10 +36,28 @@ function createApi(db) {
     next();
   });
 
-  const me = (req) => Number(req.get('x-user-id') || 1);
+  // 0 for visitors who aren't logged in, which matches no user.
+  const me = (req) => req.userId;
+
+  const auth = createAuth(db, { demo });
+  const { areBlocked, visibleAuthor, routes: moderationRoutes } = createModeration(db);
+  api.use(auth.loadUser);
+  auth.routes(api);
+  api.use((req, res, next) => {
+    if (req.userId || (req.method === 'GET' && PUBLIC_PAGES.test(req.path))) return next();
+    res.status(401).json({ error: 'Please log in first' });
+  });
+  moderationRoutes(api);
 
   const userCols = 'id, handle, name, avatar, headline, bio, skills, location, github_url, availability';
   const getUser = db.prepare(`SELECT ${userCols} FROM users WHERE id = ?`);
+
+  // A user this person may see and contact: not suspended, not blocked either way.
+  function findUser(id, meId) {
+    const u = getUser.get(id);
+    const suspended = u && db.prepare('SELECT suspended FROM users WHERE id = ?').get(u.id).suspended;
+    return u && !suspended && !areBlocked(u.id, meId) ? u : undefined;
+  }
 
   function validUrl(u) {
     if (!u) return true;
@@ -45,14 +68,15 @@ function createApi(db) {
     return bad.length ? `Invalid URL in ${bad.join(', ')} — must start with http:// or https://` : null;
   }
 
-  // A project this user may see, or undefined. Someone else's draft counts as missing.
+  // A project this user may see, or undefined. Someone else's draft or a suspended
+  // owner's project counts as missing.
   function findProject(id, meId) {
-    const p = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+    const p = db.prepare('SELECT p.* FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = ? AND u.suspended = 0').get(id);
     return p && (p.visibility === 'public' || p.owner_id === meId) ? p : undefined;
   }
 
   function notify(userId, actorId, type, text, href) {
-    if (userId === actorId) return;
+    if (userId === actorId || areBlocked(userId, actorId)) return;
     db.prepare('INSERT INTO notifications (user_id, actor_id, type, text, href) VALUES (?,?,?,?,?)')
       .run(userId, actorId, type, text, href || '');
   }
@@ -61,7 +85,7 @@ function createApi(db) {
     const author = getUser.get(row.author_id);
     const project = row.project_id
       ? db.prepare('SELECT id, name, status FROM projects WHERE id = ?').get(row.project_id) : null;
-    const comments = db.prepare('SELECT * FROM comments WHERE post_id = ? ORDER BY created_at ASC, id ASC').all(row.id)
+    const comments = db.prepare(`SELECT * FROM comments WHERE post_id = ? AND ${visibleAuthor('author_id')} ORDER BY created_at ASC, id ASC`).all(row.id, meId, meId)
       .map(c => ({ ...c, author: getUser.get(c.author_id), is_mine: c.author_id === meId }));
     return { ...row, author, project, comments, is_mine: row.author_id === meId };
   }
@@ -91,8 +115,8 @@ function createApi(db) {
   api.get('/users', (req, res) => {
     const meId = me(req);
     const cols = ['name', 'handle', 'skills', 'headline'];
-    let sql = `SELECT ${userCols} FROM users WHERE ${matchAny(cols)}`;
-    const args = cols.map(() => like(req.query.q || ''));
+    let sql = `SELECT ${userCols} FROM users WHERE ${matchAny(cols)} AND ${visibleAuthor('id')}`;
+    const args = [...cols.map(() => like(req.query.q || '')), meId, meId];
     if (req.query.availability) { sql += ' AND availability = ?'; args.push(req.query.availability); }
     if (req.query.hackathon) {
       sql += ` AND id IN (SELECT pm.user_id FROM project_members pm JOIN projects p ON p.id = pm.project_id
@@ -105,7 +129,7 @@ function createApi(db) {
   });
 
   api.get('/users/:id', (req, res) => {
-    const u = getUser.get(req.params.id);
+    const u = findUser(req.params.id, me(req));
     if (!u) return res.status(404).json({ error: 'User not found' });
     const meId = me(req);
     const followers = db.prepare('SELECT COUNT(*) c FROM follows WHERE followee_id = ?').get(u.id).c;
@@ -139,7 +163,7 @@ function createApi(db) {
 
   api.post('/users/:id/follow', (req, res) => {
     const meId = me(req);
-    const target = getUser.get(req.params.id);
+    const target = findUser(req.params.id, meId);
     if (!target) return res.status(404).json({ error: 'User not found' });
     if (target.id === meId) return res.status(400).json({ error: 'You cannot follow yourself' });
     const existing = db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?').get(meId, target.id);
@@ -157,8 +181,8 @@ function createApi(db) {
   api.get('/feed', (req, res) => {
     const meId = me(req);
     const rows = db.prepare(
-      `SELECT * FROM posts WHERE visibility = 'public' OR author_id = ? ORDER BY created_at DESC, id DESC LIMIT 100`
-    ).all(meId);
+      `SELECT * FROM posts WHERE (visibility = 'public' OR author_id = ?) AND ${visibleAuthor('author_id')} ORDER BY created_at DESC, id DESC LIMIT 100`
+    ).all(meId, meId, meId);
     res.json(rows.map(p => postWithAuthor(p, meId)));
   });
 
@@ -219,7 +243,7 @@ function createApi(db) {
     const meId = me(req);
     const p = db.prepare('SELECT * FROM posts WHERE id = ?').get(req.params.id);
     if (!p) return res.status(404).json({ error: 'Post not found' });
-    if (p.visibility === 'draft' && p.author_id !== meId) return res.status(404).json({ error: 'Post not found' });
+    if ((p.visibility === 'draft' && p.author_id !== meId) || areBlocked(p.author_id, meId)) return res.status(404).json({ error: 'Post not found' });
     const { body } = req.body || {};
     if (!body || !body.trim()) return res.status(400).json({ error: 'Comment body is required' });
     const info = db.prepare('INSERT INTO comments (post_id, author_id, body) VALUES (?,?,?)').run(p.id, meId, body.trim());
@@ -254,7 +278,7 @@ function createApi(db) {
   // ---- Projects ----
   api.get('/projects', (req, res) => {
     const meId = me(req);
-    let sql = `SELECT * FROM projects WHERE (visibility = 'public' OR owner_id = ?)`;
+    let sql = `SELECT * FROM projects WHERE (visibility = 'public' OR owner_id = ?) AND owner_id NOT IN (SELECT id FROM users WHERE suspended = 1)`;
     const args = [meId];
     if (req.query.status) { sql += ' AND status = ?'; args.push(req.query.status); }
     if (req.query.origin) { sql += ' AND origin = ?'; args.push(req.query.origin); }
@@ -283,8 +307,8 @@ function createApi(db) {
     if (!p) return res.status(404).json({ error: 'Project not found' });
     const summary = projectSummary(p, meId);
     const updates = db.prepare(
-      `SELECT * FROM posts WHERE project_id = ? AND (visibility = 'public' OR author_id = ?) ORDER BY created_at DESC`
-    ).all(p.id, meId).map(x => postWithAuthor(x, meId));
+      `SELECT * FROM posts WHERE project_id = ? AND (visibility = 'public' OR author_id = ?) AND ${visibleAuthor('author_id')} ORDER BY created_at DESC`
+    ).all(p.id, meId, meId, meId).map(x => postWithAuthor(x, meId));
     const allRoles = db.prepare('SELECT * FROM open_roles WHERE project_id = ?').all(p.id).map(role => {
       // Pitches are private: the owner sees them all, everyone else only their own.
       const apps = db.prepare('SELECT * FROM applications WHERE role_id = ? AND (applicant_id = ? OR ?) ORDER BY created_at DESC')
@@ -435,6 +459,7 @@ function createApi(db) {
     if (!p) return res.status(404).json({ error: 'Role not found' });
     if (role.filled) return res.status(400).json({ error: 'This role has been filled' });
     if (p.owner_id === meId) return res.status(400).json({ error: 'You cannot apply to your own project' });
+    if (areBlocked(p.owner_id, meId)) return res.status(404).json({ error: 'Role not found' });
     const isMember = db.prepare('SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ?').get(p.id, meId);
     if (isMember) return res.status(400).json({ error: 'You are already on this team' });
     const dup = db.prepare('SELECT 1 FROM applications WHERE role_id = ? AND applicant_id = ?').get(role.id, meId);
@@ -487,7 +512,7 @@ function createApi(db) {
     if (!p) return res.status(404).json({ error: 'Project not found' });
     if (p.owner_id !== meId) return res.status(403).json({ error: 'Only the owner can invite people' });
     const { user_id, role_title = 'Member', message = '' } = req.body || {};
-    const invitee = getUser.get(user_id);
+    const invitee = findUser(user_id, meId);
     if (!invitee) return res.status(404).json({ error: 'User not found' });
     if (invitee.id === meId) return res.status(400).json({ error: 'You cannot invite yourself' });
     if (db.prepare('SELECT 1 FROM project_members WHERE project_id = ? AND user_id = ?').get(p.id, invitee.id))
@@ -538,6 +563,7 @@ function createApi(db) {
     ).all(meId, meId);
     const threads = new Map();
     for (const m of rows) {
+      if (areBlocked(m.sender_id, m.recipient_id)) continue;
       const other = m.sender_id === meId ? m.recipient_id : m.sender_id;
       if (!threads.has(other)) threads.set(other, { user: getUser.get(other), last: m, unread: 0 });
       if (m.recipient_id === meId && !m.read) threads.get(other).unread++;
@@ -547,7 +573,7 @@ function createApi(db) {
 
   api.get('/messages/:otherId', (req, res) => {
     const meId = me(req);
-    const other = getUser.get(req.params.otherId);
+    const other = findUser(req.params.otherId, meId);
     if (!other) return res.status(404).json({ error: 'User not found' });
     db.prepare('UPDATE messages SET read = 1 WHERE sender_id = ? AND recipient_id = ?').run(other.id, meId);
     const rows = db.prepare(
@@ -559,7 +585,7 @@ function createApi(db) {
 
   api.post('/messages/:otherId', (req, res) => {
     const meId = me(req);
-    const other = getUser.get(req.params.otherId);
+    const other = findUser(req.params.otherId, meId);
     if (!other) return res.status(404).json({ error: 'User not found' });
     if (other.id === meId) return res.status(400).json({ error: 'You cannot message yourself' });
     const { body } = req.body || {};
@@ -585,7 +611,7 @@ function createApi(db) {
   api.get('/badges', (req, res) => {
     const meId = me(req);
     const notifs = db.prepare('SELECT COUNT(*) c FROM notifications WHERE user_id = ? AND read = 0').get(meId).c;
-    const msgs = db.prepare('SELECT COUNT(*) c FROM messages WHERE recipient_id = ? AND read = 0').get(meId).c;
+    const msgs = db.prepare(`SELECT COUNT(*) c FROM messages WHERE recipient_id = ? AND read = 0 AND ${visibleAuthor('sender_id')}`).get(meId, meId, meId).c;
     const invites = db.prepare(`SELECT COUNT(*) c FROM invitations WHERE invitee_id = ? AND status = 'pending'`).get(meId).c;
     res.json({ notifications: notifs + invites, messages: msgs });
   });

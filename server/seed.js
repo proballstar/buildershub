@@ -11,7 +11,7 @@
 // a rejected application, and varied availability statuses.
 function seed(db) {
   db.exec(`
-    DELETE FROM notifications; DELETE FROM messages; DELETE FROM comments; DELETE FROM posts;
+    DELETE FROM reports; DELETE FROM blocks; DELETE FROM sessions; DELETE FROM notifications; DELETE FROM messages; DELETE FROM comments; DELETE FROM posts;
     DELETE FROM invitations; DELETE FROM applications; DELETE FROM open_roles;
     DELETE FROM project_follows; DELETE FROM project_members;
     DELETE FROM projects; DELETE FROM follows; DELETE FROM users;

@@ -7,17 +7,29 @@ const { createApp } = require('../server/index');
 const TEST_DB = path.join(__dirname, 'test.sqlite');
 let server, base;
 
-function req(method, url, { user = 1, body } = {}) {
+// Logs in to a seeded demo account once and reuses its cookie. Pass `cookie` for
+// a real account, or `user: null` for a visitor.
+const cookies = new Map();
+async function cookieFor(user) {
+  if (!cookies.has(user)) {
+    const r = await fetch(base + '/api/auth/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: user }) });
+    cookies.set(user, sessionCookie(r));
+  }
+  return cookies.get(user);
+}
+const sessionCookie = (res) => (res.headers.get('set-cookie') || '').split(';')[0];
+
+async function req(method, url, { user = 1, cookie, body } = {}) {
   return fetch(base + url, {
     method,
-    headers: { 'Content-Type': 'application/json', 'x-user-id': user },
+    headers: { 'Content-Type': 'application/json', cookie: cookie ?? (user ? await cookieFor(user) : '') },
     body: body ? JSON.stringify(body) : undefined,
   });
 }
 
 before(async () => {
   for (const f of [TEST_DB, TEST_DB + '-wal', TEST_DB + '-shm']) fs.rmSync(f, { force: true });
-  const { app } = createApp(TEST_DB);
+  const { app } = createApp(TEST_DB, { demo: true });
   await new Promise(resolve => { server = app.listen(0, resolve); });
   base = `http://localhost:${server.address().port}`;
 });
@@ -497,7 +509,7 @@ test('text that is too long or not text is refused with a clear message', async 
   assert.equal((await req('POST', '/api/posts', { body: { body: 'x'.repeat(5000), visibility: 'draft' } })).status, 201);
   assert.equal((await req('POST', '/api/posts', { body: { body: 42 } })).status, 400);
   assert.equal((await req('PATCH', '/api/users/1', { body: { avatar: '<img src=x onerror=alert(1)>' } })).status, 400);
-  r = await fetch(base + '/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{oops' });
+  r = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{oops' });
   assert.equal(r.status, 400);
   assert.ok((await r.json()).error);
 });

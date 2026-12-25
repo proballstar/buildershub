@@ -14,10 +14,12 @@ A platform for hackathon builders (for now; possibly programmers in general late
 ## Commands
 
 ```bash
-npm start        # http://localhost:3000 (PORT=4000 npm start to change)
-npm run dev      # same, auto-restarts on file changes (node --watch)
-npm test         # node:test end-to-end API tests (test/api.test.js)
+npm start        # http://localhost:3000, real accounts only, no sample data
+npm run demo     # with sample people and the account switcher
+npm run dev      # demo mode, auto-restarts on file changes
+npm test         # node:test end-to-end tests (test/)
 npm run seed     # wipes data.sqlite and reseeds demo data
+npm run admin    # grant or revoke admin, unsuspend, set a new password
 ```
 
 ## Architecture
@@ -25,15 +27,16 @@ npm run seed     # wipes data.sqlite and reseeds demo data
 - `server/index.js`: `createApp(dbFile)` builds the Express app, seeds an empty DB, serves `/api` and the static SPA (all non-`/api` routes fall back to `index.html`).
 - `server/db.js`: `better-sqlite3` schema (WAL, foreign keys on) and the migrations. The version is stored in `PRAGMA user_version`; the file comes from `DATABASE_FILE`.
 - `server/api.js`: the whole REST API in one `createApi(db)` router. It holds validation (enum lists at the top, `validUrl`/`badUrls`), permission checks, and notifications (`notify()`, which skips self-notifications).
+- `server/auth.js`: sign-up, login and sessions. `loadUser` sets `req.userId` (0 for visitors); read it through `me(req)`. A new route needs a login unless it is added to `PUBLIC_PAGES` in `api.js`.
+- `server/moderation.js`: blocking, reports and the admin queue. Any query that lists people or what they wrote must use `visibleAuthor()`; any lookup of another user, `findUser()`.
 - `server/seed.js`: demo users, projects, posts, applications, invites and DMs.
-- `public/`: vanilla JS single-page app with hash routing (`route()` in `app.js`) and no build step. All API calls go through the `api()` helper, which sends `x-user-id`.
+- `public/`: vanilla JS single-page app with hash routing (`route()` in `app.js`) and no build step. All API calls go through the `api()` helper, which sends people to log in on a 401.
 - `test/api.test.js`: starts a real HTTP server on a throwaway `test/test.sqlite` and exercises flows over `fetch`.
 
 ## Demo shortcuts: don't dig them in deeper
 
 These are deliberate MVP shortcuts that `TASKS.md` plans to replace. Flag it when a change touches them:
 
-- **Auth:** the current user comes from the `x-user-id` header (`me()` in api.js, which defaults to user 1 when the header is missing), set by the demo user switcher. Keep identity lookups going through `me(req)` so they can be swapped out in one place.
 - **Database:** SQLite. Prefer plain, portable SQL and avoid SQLite-only features where a portable form exists.
 - **Config:** read config from environment variables (as `PORT` is), never hard-code it.
 - The frontend has no framework and no build step today. That isn't a hard rule: suggest a framework or build step if a change clearly calls for it, but ask before introducing one.

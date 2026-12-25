@@ -8,17 +8,18 @@ A place for hackathon builders. Discover people, find teammates, join projects, 
 - **Database:** SQLite via `better-sqlite3` (a single `data.sqlite` file, auto-created and auto-seeded on first run)
 - **Frontend:** No-build vanilla JS single-page app (hash routing), served statically
 - **Tests:** Node's built-in test runner (`node:test`) against a real HTTP server + throwaway database
-- **Auth:** None (by design). A demo user switcher in the header sets the "current user" via an `x-user-id` header.
+- **Auth:** Email and password (scrypt) with an HttpOnly session cookie. Demo mode adds sample accounts and a switcher.
 
 ## Setup & run
 
 ```bash
 npm install
-npm start          # http://localhost:3000  (or PORT=4000 npm start)
+npm run demo       # http://localhost:3000 with sample people and projects
 npm run dev        # same, with auto-restart on file changes
+npm start          # real accounts only, starts empty
 ```
 
-The database seeds itself the first time it runs. To reset to fresh demo data:
+In demo mode the database seeds itself the first time it runs. To reset to fresh demo data:
 
 ```bash
 npm run seed       # wipes and reseeds data.sqlite
@@ -36,9 +37,21 @@ npm test
 
 35 API tests cover the main flows end-to-end over HTTP: browsing seeded data, project search and the hackathon filter (including that drafts never show up in either), follows, posts (kinds, links, URL validation, private drafts), comments (create/edit/delete rules), the full project lifecycle (create with GitHub/Devpost/Discord links → add roles → apply → accept/reject → member added + role filled), role edit/delete, leaving and removing members, who can read a pitch, text limits, application withdrawal and duplicate guards, direct invitations (accept/decline), project-following with update fan-out, profile editing with availability, status/visibility/origin changes, messaging with unread counts, notifications, and permission/404 handling.
 
+9 more cover accounts: sign-up, login, sessions, password guessing, blocking, reports and suspending.
+
+## Running it for real
+
+Emails aren't verified, so nobody becomes an admin by signing up. On the server:
+
+```bash
+npm run admin -- grant <username>          # can see and act on reports
+npm run admin -- new-password <username>   # when someone forgets theirs
+npm run admin -- unsuspend <username>
+```
+
 ## Demo walkthrough
 
-You start as **Ava Chen** 🦊. The dropdown in the top-right switches users — that's how you play both sides of every flow. Notifications, messages, drafts, and permissions all follow the selected user.
+Run `npm run demo` and pick **Ava Chen** from the dropdown in the top right. It switches people — that's how you play both sides of every flow. Notifications, messages, drafts, and permissions all follow the selected user.
 
 1. **Home** — the feed: teammate searches (with external hackathon links), project updates, launches, comments, and Ava's private draft (marked "draft — only you"). Edit/delete buttons appear on your own posts and comments.
 2. **People** — search by name or skill (try "rust"), filter by hackathon or availability (open to hackathons / projects / both / unavailable), follow people, or jump into a DM.
@@ -65,4 +78,4 @@ test/api.test.js  end-to-end API tests for the main flows
 
 ## Scope notes
 
-Deliberately **not** built (per the brief): chat rooms, code hosting, hackathon registration, judging, payments, AI matching, or external API integrations. (Real auth isn't built yet either, but it's planned.) Data persists locally in `data.sqlite`; delete it (or `npm run seed`) to start over.
+Deliberately **not** built (per the brief): chat rooms, code hosting, hackathon registration, judging, payments, AI matching, or external API integrations. Data persists locally in `data.sqlite`; delete it (or `npm run seed`) to start over.
