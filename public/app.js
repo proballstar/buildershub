@@ -597,13 +597,13 @@ pages.messages = async (otherId) => {
 pages.notifications = async () => {
   const [notifs, invites] = await Promise.all([api('/notifications'), api('/invitations')]);
   api('/notifications/read', { method: 'POST' }).then(refreshBadges);
-  return `<div class="page-title"><h1>Notifications</h1></div>
+  return `<div class="page-title"><h1>Alerts</h1></div>
     ${inviteCard(invites)}
     ${notifs.length ? `<div>${notifs.map(n => `
       <a class="notif ${n.read ? '' : 'unread'}" href="${esc(n.href || '#/feed')}">
         ${face(n.actor || { name: 'BuildersHub' }, 'sm')}
         <div>${esc(n.text)}<div class="muted small">${timeAgo(n.created_at)}</div></div>
-      </a>`).join('')}</div>` : (invites.length ? '' : emptyView('No notifications yet', 'Applications, invitations and new followers show up here.'))}`;
+      </a>`).join('')}</div>` : (invites.length ? '' : emptyView('No alerts yet', 'Applications, invitations and new followers show up here.'))}`;
 };
 
 // A refresh rebuilds the page. Remember what was typed and which control had focus.

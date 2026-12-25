@@ -76,7 +76,7 @@ Run `npm run demo` and pick **Ava Chen** from the dropdown in the top right. It 
 2. **People** — search by name or skill (try "rust"), filter by hackathon or availability (open to hackathons / projects / both / unavailable), follow people, or jump into a DM.
 3. **Projects** — search by name, tag or hackathon (try "library"), pick a hackathon, and combine that with its status and where it started (hackathon, side project, coursework, startup). Follow a project (separate from following its owner) to get its update notifications.
 4. Open **MergeMate** — as Ava (the owner) you can accept/reject Marco's and Priya's pending applications, add/edit/delete open roles, invite someone directly, change status and public/draft visibility, edit details, delete the project, and post updates.
-5. Switch to **Diego Ramírez** — he has a pending invitation to CrowdSense (on Home and Notifications). Accept it to join the team. Switch to **Marco Silva** to withdraw his pending MergeMate application, or reply in his seeded DM thread with Ava.
+5. Switch to **Diego Ramírez** — he has a pending invitation to CrowdSense (on Home and Alerts). Accept it to join the team. Switch to **Marco Silva** to withdraw his pending MergeMate application, or reply in his seeded DM thread with Ava.
 6. Switch to **Lena Kovács** — her draft project **GraphGarden** is visible only to her in Projects.
 7. **Write a post** on Home: a "Looking for teammates" post with a hackathon link (or keep it as a draft). **Add a project** on Projects, with GitHub/Devpost/Discord links, origin, and visibility.
 8. **Edit profile** (button on your own profile) — name, headline, bio, skills, GitHub URL, and availability status.
