@@ -384,3 +384,53 @@ test('404s for missing resources', async () => {
   assert.equal((await req('GET', '/api/projects/999')).status, 404);
   assert.equal((await req('POST', '/api/roles/999/apply', { body: {} })).status, 404);
 });
+
+const names = async (url, user) => (await (await req('GET', url, { user })).json()).map(x => x.name);
+
+test('project search covers name, tagline, description, tags and hackathon', async () => {
+  assert.deepEqual(await names('/api/projects?q=mergemate'), ['MergeMate']);
+  assert.deepEqual(await names('/api/projects?q=ASL%20interpreter'), ['SignSpot']);
+  assert.deepEqual(await names('/api/projects?q=sound%20sensors'), ['QuietHours']);
+  assert.deepEqual(await names('/api/projects?q=observability'), ['LatencyLens']);
+  assert.deepEqual(await names('/api/projects?q=ethglobal%20lisbon'), ['LatencyLens']);
+  assert.deepEqual(await names('/api/projects?q=no-such-project'), []);
+});
+
+test('search treats % and _ as plain text', async () => {
+  assert.deepEqual(await names('/api/projects?q=%25'), []);
+  assert.deepEqual(await names('/api/projects?q=_'), []);
+  assert.deepEqual(await names('/api/users?q=%25'), []);
+});
+
+test('hackathon filter ignores case and spacing, and combines with other filters', async () => {
+  const expected = ['MergeMate', 'SignSpot'];
+  for (const name of ['HackMIT 2025', 'hackmit  2025', 'HACKMIT2025'])
+    assert.deepEqual((await names(`/api/projects?hackathon=${encodeURIComponent(name)}`)).sort(), expected, name);
+  assert.deepEqual(await names('/api/projects?hackathon=TreeHacks%202026&status=active&q=library'), ['QuietHours']);
+  assert.deepEqual(await names('/api/projects?hackathon=TreeHacks%202026&status=completed'), []);
+});
+
+test('hackathon options merge name variants', async () => {
+  const make = (hackathon_name) => req('POST', '/api/projects', { user: 7, body: { name: 'Variant', hackathon_name } });
+  await make('Montréal Hacks 2026'); await make('montréal hacks2026');
+  const options = (await (await req('GET', '/api/hackathons')).json()).filter(h => /montréal/i.test(h.name));
+  assert.equal(options.length, 1);
+  assert.equal(options[0].projects, 2);
+  assert.equal((await names(`/api/projects?hackathon=${encodeURIComponent(options[0].name)}`)).length, 2);
+});
+
+test('people can be filtered by the hackathon of their projects', async () => {
+  const people = await names('/api/users?hackathon=hackmit2025');
+  assert.deepEqual(people, ['Ava Chen', 'Jules Moreau', 'Sam Okafor']);
+  assert.deepEqual(await names('/api/users?hackathon=hackmit2025&q=swift'), ['Sam Okafor']);
+});
+
+test('drafts stay out of search, filters and hackathon options for everyone else', async () => {
+  await req('POST', '/api/projects', { user: 7, body: { name: 'Hidden Otter', visibility: 'draft', hackathon_name: 'SecretHacks 2027' } });
+  const hackathon = '/api/projects?hackathon=secrethacks2027';
+  for (const url of ['/api/projects?q=otter', hackathon, '/api/users?hackathon=secrethacks2027'])
+    assert.deepEqual(await names(url, 1), [], url);
+  assert.ok(!(await names('/api/hackathons', 1)).includes('SecretHacks 2027'));
+  assert.deepEqual(await names('/api/projects?q=otter', 7), ['Hidden Otter']);
+  assert.ok((await names('/api/hackathons', 7)).includes('SecretHacks 2027'));
+});

@@ -55,14 +55,26 @@ function createApi(db) {
     };
   }
 
+  // Search text goes into LIKE, so its own wildcards must match literally.
+  const like = (q) => `%${String(q).trim().replace(/[\\%_]/g, '\\$&')}%`;
+  const matchAny = (cols) => `(${cols.map(c => `lower(${c}) LIKE lower(?) ESCAPE '\\'`).join(' OR ')})`;
+
+  // "HackMIT 2025", "hackmit  2025" and "HackMIT2025" are the same event.
+  const hackathonKey = (value) => `lower(replace(${value}, ' ', ''))`;
+
   // ---- Users & follows ----
   api.get('/users', (req, res) => {
-    const q = `%${(req.query.q || '').toLowerCase()}%`;
-    let rows = db.prepare(
-      `SELECT ${userCols} FROM users WHERE lower(name) LIKE ? OR lower(handle) LIKE ? OR lower(skills) LIKE ? OR lower(headline) LIKE ? ORDER BY name`
-    ).all(q, q, q, q);
-    if (req.query.availability) rows = rows.filter(u => u.availability === req.query.availability);
     const meId = me(req);
+    const cols = ['name', 'handle', 'skills', 'headline'];
+    let sql = `SELECT ${userCols} FROM users WHERE ${matchAny(cols)}`;
+    const args = cols.map(() => like(req.query.q || ''));
+    if (req.query.availability) { sql += ' AND availability = ?'; args.push(req.query.availability); }
+    if (req.query.hackathon) {
+      sql += ` AND id IN (SELECT pm.user_id FROM project_members pm JOIN projects p ON p.id = pm.project_id
+        WHERE (p.visibility = 'public' OR p.owner_id = ?) AND ${hackathonKey('p.hackathon_name')} = ${hackathonKey('?')})`;
+      args.push(meId, req.query.hackathon);
+    }
+    const rows = db.prepare(sql + ' ORDER BY name').all(...args);
     const following = new Set(db.prepare('SELECT followee_id FROM follows WHERE follower_id = ?').all(meId).map(r => r.followee_id));
     res.json(rows.map(u => ({ ...u, is_following: following.has(u.id), is_me: u.id === meId })));
   });
@@ -221,8 +233,23 @@ function createApi(db) {
     const args = [meId];
     if (req.query.status) { sql += ' AND status = ?'; args.push(req.query.status); }
     if (req.query.origin) { sql += ' AND origin = ?'; args.push(req.query.origin); }
+    if (req.query.hackathon) { sql += ` AND ${hackathonKey('hackathon_name')} = ${hackathonKey('?')}`; args.push(req.query.hackathon); }
+    if (req.query.q) {
+      const cols = ['name', 'tagline', 'description', 'tags', 'hackathon_name'];
+      sql += ` AND ${matchAny(cols)}`;
+      args.push(...cols.map(() => like(req.query.q)));
+    }
     sql += ' ORDER BY created_at DESC';
     res.json(db.prepare(sql).all(...args).map(p => projectSummary(p, meId)));
+  });
+
+  // Filter options: hackathon names already on projects, with name variants merged.
+  api.get('/hackathons', (req, res) => {
+    res.json(db.prepare(
+      `SELECT MIN(hackathon_name) AS name, COUNT(*) AS projects FROM projects
+       WHERE trim(hackathon_name) <> '' AND (visibility = 'public' OR owner_id = ?)
+       GROUP BY ${hackathonKey('hackathon_name')} ORDER BY name`
+    ).all(me(req)));
   });
 
   api.get('/projects/:id', (req, res) => {

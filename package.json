@@ -1,8 +1,8 @@
 {
   "name": "buildershub",
   "version": "1.0.0",
-  "description": "People-first social network MVP for programmers and hackathon builders",
-  "main": "index.js",
+  "description": "Find teammates for a hackathon and keep the project going afterwards",
+  "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",

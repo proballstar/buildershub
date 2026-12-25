@@ -45,6 +45,8 @@ function seed(db) {
     { owner_id: 2, name: 'LatencyLens', tagline: 'One-command distributed tracing for hackathon demos', description: 'Drop-in sidecar that traces your microservices demo and renders a flame graph in the browser. No config, no vendor lock-in. Built in 36 hours at ETHGlobal, now a proper OSS tool.', status: 'completed', origin: 'hackathon', visibility: 'public', tags: 'devtools,observability,go', github_url: 'https://github.com/marcosilva/latencylens', devpost_url: 'https://devpost.com/software/latencylens', discord_url: '', hackathon_name: 'ETHGlobal Lisbon 2025' },
     { owner_id: 5, name: 'PocketPantry', tagline: 'Scan groceries, get recipes, waste less food', description: 'Mobile app that tracks what is in your fridge via receipt scanning and suggests recipes before things expire. Paused while Sam finishes exams — looking to resume in August.', status: 'paused', origin: 'side_project', visibility: 'public', tags: 'mobile,sustainability,ml', github_url: 'https://github.com/samokafor/pocketpantry', devpost_url: '', discord_url: 'https://discord.gg/pocketpantry', hackathon_name: 'Hack the North 2025' },
     { owner_id: 6, name: 'GraphGarden', tagline: 'A generative data-viz playground (draft)', description: 'Early sketch: compose D3 charts like Lego bricks and export embeddable widgets. Not ready to show yet — collecting ideas.', status: 'active', origin: 'side_project', visibility: 'draft', tags: 'dataviz,webgl', github_url: '', devpost_url: '', discord_url: '', hackathon_name: '' },
+    { owner_id: 4, name: 'SignSpot', tagline: 'Finds an ASL interpreter for a campus event', description: 'Event organizers post a time and place, and student interpreters pick up the shifts they can cover. Built at HackMIT with two interpreters on the team.\n\nWe are adding calendar sync before the spring term.', status: 'recruiting', origin: 'hackathon', visibility: 'public', tags: 'accessibility,education,web', github_url: 'https://github.com/julesmoreau/signspot', devpost_url: 'https://devpost.com/software/signspot', discord_url: '', hackathon_name: 'HackMIT 2025' },
+    { owner_id: 2, name: 'QuietHours', tagline: 'Shows which library floors are actually quiet', description: 'Cheap sound sensors on each floor and a page that loads fast on library wifi. Built at TreeHacks and still running on three floors.', status: 'active', origin: 'hackathon', visibility: 'public', tags: 'iot,go,hardware', github_url: 'https://github.com/marcosilva/quiethours', devpost_url: 'https://devpost.com/software/quiethours', discord_url: '', hackathon_name: 'TreeHacks 2026' },
   ];
   for (const p of projects) insProject.run(p);
 
@@ -54,6 +56,8 @@ function seed(db) {
   insMember.run(3, 2, 'Founder'); insMember.run(3, 1, 'Frontend');
   insMember.run(4, 5, 'Founder');
   insMember.run(5, 6, 'Founder');
+  insMember.run(6, 4, 'Founder'); insMember.run(6, 5, 'Mobile');
+  insMember.run(7, 2, 'Founder');
 
   const insPFollow = db.prepare('INSERT INTO project_follows (user_id, project_id) VALUES (?,?)');
   const pFollows = [[2,1],[3,1],[5,1],[6,1],[1,2],[4,2],[7,2],[1,3],[3,3],[6,4]];
@@ -64,6 +68,7 @@ function seed(db) {
   insRole.run(1, 'Prompt engineer', 'Improve review-comment quality and build a small eval harness.', 0);
   insRole.run(2, 'Mobile developer', 'Build the volunteer check-in app in React Native or Flutter.', 1);
   insRole.run(4, 'ML engineer', 'Improve receipt OCR accuracy; currently ~78% on crumpled receipts.', 0);
+  insRole.run(6, 'Backend engineer', 'Add calendar sync and shift reminders. Python or Node, about 4 hrs/week.', 0);
 
   const insApp = db.prepare('INSERT INTO applications (role_id, applicant_id, pitch, status) VALUES (?,?,?,?)');
   insApp.run(1, 2, 'I write Go daily but Node is my hackathon language. Happy to own webhooks + queueing — did exactly this for LatencyLens.', 'pending');
